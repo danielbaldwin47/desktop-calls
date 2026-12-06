@@ -92,6 +92,9 @@ pub struct BannerView {
     pub other: Option<OtherCall>,
     /// What the footer says, once the Hyprland config has been read.
     pub footer: Option<BannerFooter>,
+    /// Why the Banner is back: the Phone refused the user's Answer or
+    /// Decline for this Call.
+    pub notice: Option<Failure>,
 }
 
 impl BannerView {
@@ -517,36 +520,7 @@ impl State {
     /// What the Desktop surfaces show.
     #[must_use]
     pub fn surfaces(&self) -> Surfaces {
-        // A Call ringing on a Phone out of reach can't be answered here.
-        let banner = self
-            .calls
-            .iter()
-            .filter(|_| !self.calls_out_of_reach())
-            .find(|call| call.rings_here())
-            .map(|call| {
-                let waiting = self
-                    .waiting_call()
-                    .filter(|waiting| waiting.id == call.id)
-                    .map(|_| self.waiting_options());
-                let focused = self.focus == Focus::Banner;
-                BannerView {
-                    call: call.id,
-                    caller: self.ringing_caller(call),
-                    focused,
-                    waiting,
-                    other: waiting.and_then(|options| self.other_call(options)),
-                    footer: if focused {
-                        Some(BannerFooter::GiveKeyboardBack)
-                    } else {
-                        match &self.keybinding {
-                            BoundKeys::NotRead => None,
-                            BoundKeys::Unbound => Some(BannerFooter::NoKeybinding),
-                            BoundKeys::Unreadable => Some(BannerFooter::KeybindingUnreadable),
-                            BoundKeys::Keys(keys) => Some(BannerFooter::Keybinding(keys.clone())),
-                        }
-                    },
-                }
-            });
+        let banner = self.banner_view();
         // A refusal made beside a Call annotates it; a dial that failed on
         // its own has a Call Window of its own.
         let notice = self
@@ -554,7 +528,10 @@ impl State {
             .as_ref()
             .filter(|notice| notice.not_placed.is_none())
             .map(|notice| notice.failure)
-            .or(self.waiting_notice)
+            .or(self
+                .refused
+                .filter(|refused| refused.ringing.is_none())
+                .map(|refused| refused.failure))
             .or(self.audio_notice);
         let call_window = self
             .lost_call_window()
@@ -616,6 +593,43 @@ impl State {
             quiet_hours_window: self.quiet_hours_window_view(),
             ringer_window: self.ringer_window_view(),
         }
+    }
+
+    /// The Banner for the Call ringing here, if one is. A Call ringing on a
+    /// Phone out of reach can't be answered here.
+    fn banner_view(&self) -> Option<BannerView> {
+        self.calls
+            .iter()
+            .filter(|_| !self.calls_out_of_reach())
+            .find(|call| call.rings_here())
+            .map(|call| {
+                let waiting = self
+                    .waiting_call()
+                    .filter(|waiting| waiting.id == call.id)
+                    .map(|_| self.waiting_options());
+                let focused = self.focus == Focus::Banner;
+                BannerView {
+                    call: call.id,
+                    caller: self.ringing_caller(call),
+                    focused,
+                    waiting,
+                    other: waiting.and_then(|options| self.other_call(options)),
+                    footer: if focused {
+                        Some(BannerFooter::GiveKeyboardBack)
+                    } else {
+                        match &self.keybinding {
+                            BoundKeys::NotRead => None,
+                            BoundKeys::Unbound => Some(BannerFooter::NoKeybinding),
+                            BoundKeys::Unreadable => Some(BannerFooter::KeybindingUnreadable),
+                            BoundKeys::Keys(keys) => Some(BannerFooter::Keybinding(keys.clone())),
+                        }
+                    },
+                    notice: self
+                        .refused
+                        .filter(|refused| refused.ringing == Some(call.id))
+                        .map(|refused| refused.failure),
+                }
+            })
     }
 
     /// The Call Window for the Phone's Calls, with `notice` beside them.

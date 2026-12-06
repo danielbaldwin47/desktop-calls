@@ -33,6 +33,7 @@ pub(super) fn mute(state: &mut State, effects: &mut Vec<Effect>) {
         },
     };
     state.muting = Muting::Silencing { restore };
+    state.refused = None;
     effects.push(Effect::Phone(PhoneCommand::SetMicrophoneVolume(0)));
 }
 
@@ -40,6 +41,7 @@ pub(super) fn mute(state: &mut State, effects: &mut Vec<Effect>) {
 pub(super) fn unmute(state: &mut State, effects: &mut Vec<Effect>) {
     if let Muting::Silencing { restore } | Muting::On { restore } = state.muting {
         state.muting = Muting::Restoring { restore };
+        state.refused = None;
         effects.push(Effect::Phone(PhoneCommand::SetMicrophoneVolume(restore)));
     }
 }

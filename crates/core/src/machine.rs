@@ -51,7 +51,9 @@ pub use input::{
     ConnectFailure, DialProgress, Effect, Input, PairingFailure, PhoneCommand, PhoneRefusal, Timer,
 };
 use missed_calls::{keep_cue, missed_call_input};
-use phone::{command_done, command_failed, contacts_sync, phone_paired, pick_up_earlier_run};
+use phone::{
+    Refused, command_done, command_failed, contacts_sync, phone_paired, pick_up_earlier_run,
+};
 pub(super) use presence::forget_phone_keeping_desktop;
 use presence::{Presence, hang_up_undelivered, presence_input, unpair};
 use quiet_hours_window::QuietHoursWindows;
@@ -331,13 +333,13 @@ pub struct State {
     /// Why the audio isn't where the user asked: shown beside the Call until
     /// the audio moves, the user asks again, or the Call ends.
     audio_notice: Option<Failure>,
-    /// Why the Phone refused Hold & Answer, End & Answer or Swap: shown
-    /// beside the Calls for a while, until they change, or the user asks
-    /// again.
-    waiting_notice: Option<Failure>,
-    /// How many times the Phone has refused those, so only the latest
+    /// What the Phone refused the user last: shown for a while beside the
+    /// Calls, or on the Banner of the Call it rang for, until the Calls
+    /// change or the user asks again.
+    refused: Option<Refused>,
+    /// How many times the Phone has refused the user, so only the latest
     /// refusal's timer takes its notice down.
-    waiting_notices: u32,
+    refusals: u32,
     focus: Focus,
     contacts_sync: ContactsState,
     asking_again: contacts_again::AskingAgain,
@@ -850,7 +852,7 @@ fn decide(mut state: State, input: Input) -> (State, Vec<Effect>) {
         Input::MicrophoneVolumeChanged(volume) => microphone_volume_changed(&mut state, volume),
         Input::SetMuted(true) => mute(&mut state, &mut effects),
         Input::SetMuted(false) => unmute(&mut state, &mut effects),
-        Input::SendTones(typed) => send_tones(&state, typed, &mut effects),
+        Input::SendTones(typed) => send_tones(&mut state, typed, &mut effects),
         Input::Answer(call) => answer(&mut state, call, &mut effects),
         Input::Decline(call) => decline(&mut state, call, &mut effects),
         Input::HangUp(call) => hang_up(&mut state, call, &mut effects),

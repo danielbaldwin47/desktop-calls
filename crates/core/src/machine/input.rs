@@ -496,9 +496,9 @@ pub enum Timer {
     /// The Call Window has said for long enough, by the loss with this
     /// number, that the connection to the Phone was lost.
     ConnectionLost(u32),
-    /// The Call Window has said for long enough why the Phone refused Hold &
-    /// answer, End & Answer or Swap, by the refusal with this number.
-    DismissCallWaitingNotice(u32),
+    /// The Call Window or the Banner has said for long enough what the Phone
+    /// refused, by the refusal with this number.
+    DismissRefusal(u32),
     /// The Setup Window's step with this number has waited long enough.
     SetupStep(u32),
     /// Time to ask the Phone, which refused to share Contacts, again: by

@@ -71,6 +71,8 @@ pub enum Failure {
     AnswerFailed,
     /// The Phone did not hang up the Call.
     HangUpFailed,
+    /// The Phone did not decline the ringing Call, which rings on.
+    DeclineFailed,
     /// The Desktop asked to hang up the Call, and can't tell whether the
     /// Phone did: the Hang up may have been lost on its way, or the Phone may
     /// have taken it with no word back before hands-free dropped.
@@ -172,6 +174,7 @@ impl Failure {
             Self::ServiceFailedToStart => "service-failed-to-start",
             Self::AnswerFailed => "answer-failed",
             Self::HangUpFailed => "hang-up-failed",
+            Self::DeclineFailed => "decline-failed",
             Self::CallMayStillBeLive => "call-may-still-be-live",
             Self::AudioNotMoved => "audio-not-moved",
             Self::AudioNotMovedToPhone => "audio-not-moved-to-phone",
@@ -248,6 +251,7 @@ pub fn failure(failure: Failure) -> Message {
         ),
         Failure::AnswerFailed => ("Couldn't answer. Answer on your phone.", None),
         Failure::HangUpFailed => ("Couldn't hang up. Hang up on your phone.", None),
+        Failure::DeclineFailed => ("Couldn't decline. Decline on your phone.", None),
         Failure::CallMayStillBeLive => ("The call may not have ended. Check your phone.", None),
         Failure::AudioNotMoved => (
             "Your phone kept the audio. Tap the audio button on its call screen.",

@@ -10,14 +10,48 @@ use super::presence::{
     wait_for_lost_call,
 };
 use super::setup::{contacts_read, hold_sync, sync_progress};
-use super::{AudioToRestore, FORGET_EARLIER_RUN_MS, Muting, State, contacts_again};
-use crate::call::{AudioLocation, Request, Transport};
+use super::{AudioToRestore, FORGET_EARLIER_RUN_MS, Muting, NOTICE_MS, State, contacts_again};
+use crate::call::{AudioLocation, CallId, Request, Transport};
 use crate::connection::{ConnectionState, Phone};
 use crate::contacts::{
     CallHistory, Contacts, ContactsState, SyncFailure, SyncProgress, Unavailable,
 };
 use crate::earlier_run::EarlierRun;
 use crate::messages::Failure;
+
+/// What the Phone refused the user, shown for a while.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Refused {
+    pub(super) failure: Failure,
+    /// The ringing Call a refused Answer or Decline was for: its Banner,
+    /// back once the Phone refused, says it. `None`: the Call Window does.
+    pub(super) ringing: Option<CallId>,
+}
+
+/// The Phone refused the user `failure`: say so on the Banner of
+/// `ringing`, or on the Call Window, for a while.
+pub(super) fn refused(
+    state: &mut State,
+    failure: Failure,
+    ringing: Option<CallId>,
+    effects: &mut Vec<Effect>,
+) {
+    state.refused = Some(Refused { failure, ringing });
+    state.refusals += 1;
+    effects.push(Effect::ReportError(failure));
+    effects.push(Effect::StartTimer {
+        timer: Timer::DismissRefusal(state.refusals),
+        after_ms: NOTICE_MS,
+    });
+}
+
+/// The refusal numbered `refusal` has shown for long enough, unless a
+/// later one took its place.
+pub(super) fn dismiss_refusal(state: &mut State, refusal: u32) {
+    if refusal == state.refusals {
+        state.refused = None;
+    }
+}
 
 /// The first paired Phone: Desktop Calls follows it, and waits for it to
 /// be reachable.
@@ -216,19 +250,31 @@ pub(super) fn command_failed(state: &mut State, command: &PhoneCommand, effects:
             }
             // The batch stopped here: the audio was never asked for.
             state.moving_audio = None;
-            effects.push(Effect::ReportError(Failure::AnswerFailed));
+            refused(state, Failure::AnswerFailed, Some(call), effects);
             if !state.has_desktop_audio() {
                 effects.push(Effect::Phone(PhoneCommand::KeepAudioOnPhone));
             }
         }
         PhoneCommand::HangUp(call) => {
+            let mut declined = false;
             if let Some(known) = state.call_mut(call)
                 && matches!(known.request, Request::HangUp | Request::Decline)
             {
+                declined = known.request == Request::Decline;
                 known.request = Request::None;
             }
+            // A Call the user hung up before the Phone reported it goes on:
+            // the Call Window shows it after all, so it can be hung up.
+            if state.unwanted == Some(call) {
+                state.unwanted = None;
+            }
             placing_hang_up_failed(state);
-            effects.push(Effect::ReportError(Failure::HangUpFailed));
+            refused(
+                state,
+                Failure::HangUpFailed,
+                declined.then_some(call),
+                effects,
+            );
         }
         PhoneCommand::MoveAudioToDesktop => ask_once_more(state, effects),
         PhoneCommand::MoveAudioToPhone => audio_not_moved_to_phone(state, effects),
@@ -245,7 +291,7 @@ pub(super) fn command_failed(state: &mut State, command: &PhoneCommand, effects:
                 state.connection = ConnectionState::Connected;
             }
         }
-        PhoneCommand::SendTones(_) => effects.push(Effect::ReportError(Failure::TonesNotSent)),
+        PhoneCommand::SendTones(_) => refused(state, Failure::TonesNotSent, None, effects),
         PhoneCommand::HoldAndAnswer(_)
         | PhoneCommand::EndAndAnswer(_)
         | PhoneCommand::AnswerBesideHeld(_)
@@ -255,7 +301,7 @@ pub(super) fn command_failed(state: &mut State, command: &PhoneCommand, effects:
         PhoneCommand::SetMicrophoneVolume(0) => {
             if let Muting::Silencing { .. } = state.muting {
                 state.muting = Muting::Off;
-                effects.push(Effect::ReportError(Failure::MuteFailed));
+                refused(state, Failure::MuteFailed, None, effects);
             }
         }
         PhoneCommand::SetMicrophoneVolume(_) => {
@@ -266,7 +312,7 @@ pub(super) fn command_failed(state: &mut State, command: &PhoneCommand, effects:
                 && state.audio_location() == Some(AudioLocation::Desktop)
             {
                 state.muting = Muting::On { restore };
-                effects.push(Effect::ReportError(Failure::UnmuteFailed));
+                refused(state, Failure::UnmuteFailed, None, effects);
             }
         }
     }

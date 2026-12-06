@@ -687,14 +687,14 @@ impl Control {
     /// `"activate-ignored"`, `"activate-ignored-once"`,
     /// `"earbuds-keep-audio"`, `"disconnect-profile-refused"`,
     /// `"connect-profile-fails"`, `"connect-profile-fails-once"`,
-    /// `"late-line-identification"`, `"chld-unsupported"`,
+    /// `"late-line-identification"`, `"chld-unsupported"`, `"answer-refused"`,
     /// `"hangup-ignored"`, `"hangup-unanswered-once"`,
     /// `"slow-service-level"`, `"calls-listed-late"`, `"calls-go-apart"`,
     /// `"connect-never-answers-once"` or `"connect-busy-after-unblock"`.
     fn enable_quirk(&self, name: &str) -> zbus::fdo::Result<()> {
         let quirk = telephony::Quirk::from_name(name).ok_or_else(|| {
             zbus::fdo::Error::InvalidArgs(format!(
-                "unknown quirk {name:?}; the quirks are call1-hangup-missing, hangup-too-few-arguments, get-calls-empty-while-dialling, slow-property-writes, activate-ignored, activate-ignored-once, earbuds-keep-audio, disconnect-profile-refused, connect-profile-fails, connect-profile-fails-once, late-line-identification, chld-unsupported, hangup-ignored, hangup-unanswered-once, slow-service-level, calls-listed-late, calls-go-apart, connect-never-answers-once and connect-busy-after-unblock"
+                "unknown quirk {name:?}; the quirks are call1-hangup-missing, hangup-too-few-arguments, get-calls-empty-while-dialling, slow-property-writes, activate-ignored, activate-ignored-once, earbuds-keep-audio, disconnect-profile-refused, connect-profile-fails, connect-profile-fails-once, late-line-identification, chld-unsupported, answer-refused, hangup-ignored, hangup-unanswered-once, slow-service-level, calls-listed-late, calls-go-apart, connect-never-answers-once and connect-busy-after-unblock"
             ))
         })?;
         lock(&self.world).behaviour.quirks.insert(quirk);

@@ -232,7 +232,7 @@ fn tones_the_phone_refuses_are_reported() {
         ))],
     );
 
-    assert_eq!(effects, [Effect::ReportError(Failure::TonesNotSent)]);
+    assert!(effects.contains(&Effect::ReportError(Failure::TonesNotSent)));
 }
 
 #[test]
@@ -346,10 +346,7 @@ fn a_mute_the_phone_refuses_is_reported_and_shows_unmuted() {
         ],
     );
 
-    assert_eq!(
-        effects.last(),
-        Some(&Effect::ReportError(Failure::MuteFailed))
-    );
+    assert!(effects.contains(&Effect::ReportError(Failure::MuteFailed)));
     assert!(!state.muted());
 }
 
@@ -365,15 +362,18 @@ fn an_unmute_the_phone_refuses_is_reported_and_still_shows_muted() {
         ],
     );
 
-    assert_eq!(
-        effects.last(),
-        Some(&Effect::ReportError(Failure::UnmuteFailed))
-    );
+    assert!(effects.contains(&Effect::ReportError(Failure::UnmuteFailed)));
     assert!(state.muted());
+    // Unmuting again asks the Phone again; the refusal's notice goes, so
+    // the Call Window may collapse again later.
     let (_, effects) = run(state, [Input::SetMuted(false)]);
+    let asked: Vec<&Effect> = effects
+        .iter()
+        .filter(|effect| matches!(effect, Effect::Phone(_)))
+        .collect();
     assert_eq!(
-        effects,
-        [Effect::Phone(PhoneCommand::SetMicrophoneVolume(11))]
+        asked,
+        [&Effect::Phone(PhoneCommand::SetMicrophoneVolume(11))]
     );
 }
 

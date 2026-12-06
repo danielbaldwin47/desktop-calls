@@ -363,9 +363,7 @@ fn waiting_refused(state: State) -> (State, Timer) {
     );
     (
         state,
-        timer(&effects, |timer| {
-            matches!(timer, Timer::DismissCallWaitingNotice(_))
-        }),
+        timer(&effects, |timer| matches!(timer, Timer::DismissRefusal(_))),
     )
 }
 

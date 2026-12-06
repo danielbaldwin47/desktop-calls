@@ -61,6 +61,10 @@ fn after_a_country_code_a_bracketed_trunk_zero_is_dropped() {
         dialable("+39 (0)6 1234 5678").as_deref(),
         Some("+390612345678")
     );
+    assert_eq!(
+        dialable("+378 (0)549 123456").as_deref(),
+        Some("+3780549123456")
+    );
     assert_eq!(dialable("(020) 7946 0000").as_deref(), Some("02079460000"));
 }
 
@@ -111,9 +115,10 @@ fn a_caller_from_another_country_never_takes_a_contacts_name() {
 }
 
 #[test]
-fn a_contact_with_the_same_number_written_both_ways_matches_by_its_national_digits() {
-    // One way says the country, the other can't: the Contact still matches.
-    let numbers = ["+44 21 2555 1234", "21 2555 1234"];
+fn a_contact_with_one_number_written_both_ways_takes_its_country_from_the_country_code() {
+    // "+44 …" says the country, which "021 …" alone doesn't: a caller with
+    // the same national digits in another country isn't the Contact.
+    let numbers = ["+44 21 2555 1234", "021 2555 1234"];
     for order in [numbers, [numbers[1], numbers[0]]] {
         let contact = Contact {
             name: "Uncle Bob".to_owned(),
@@ -125,9 +130,10 @@ fn a_contact_with_the_same_number_written_both_ways_matches_by_its_national_digi
                 })
                 .collect(),
         };
-        let directory = Directory::new(vec![contact], Some("US"));
+        let directory = directory(vec![contact]);
+        assert_eq!(directory.lookup("+1 212 555 1234"), None, "{order:?}");
         assert_eq!(
-            directory.lookup("+1 212 555 1234").map(|found| found.name),
+            directory.lookup("+44 21 2555 1234").map(|found| found.name),
             Some("Uncle Bob".to_owned()),
             "{order:?}"
         );

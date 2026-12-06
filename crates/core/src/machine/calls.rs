@@ -6,11 +6,12 @@ use super::audio::{
     end_handoff_to_phone, restore_audio, to_phone_timed_out,
 };
 use super::call_waiting::{
-    answer_beside_held, answer_once_ringing, dismiss_notice, end_and_answer, hold_and_answer,
+    answer_beside_held, answer_once_ringing, end_and_answer, hold_and_answer,
 };
 use super::dialling::{adopt_dialled, dial_failed};
 use super::input::{Effect, Input, PhoneCommand, Timer};
 use super::missed_calls::missed;
+use super::phone::dismiss_refusal;
 use super::presence::{connection_lost_over, found_lost_call, lost_track, reconnect_due};
 use super::setup::setup_timer;
 use super::view::WaitingOptions;
@@ -178,7 +179,7 @@ pub(super) fn timer_fired(state: &mut State, timer: Timer, effects: &mut Vec<Eff
                 ask_once_more(state, effects);
             }
         }
-        Timer::DismissCallWaitingNotice(notice) => dismiss_notice(state, notice),
+        Timer::DismissRefusal(refusal) => dismiss_refusal(state, refusal),
         Timer::CloseCallWindow(call) => {
             if state.ended.as_ref().is_some_and(|ended| ended.id == call) {
                 state.ended = None;
@@ -203,13 +204,14 @@ pub fn keypad_tones(typed: &str) -> Option<String> {
     (!tones.is_empty()).then_some(tones)
 }
 
-pub(super) fn send_tones(state: &State, typed: String, effects: &mut Vec<Effect>) {
+pub(super) fn send_tones(state: &mut State, typed: String, effects: &mut Vec<Effect>) {
     let input = Input::SendTones(typed);
     if let Some(failure) = state.refusal(&input) {
         effects.push(Effect::ReportError(failure));
     } else if let Input::SendTones(typed) = input
         && let Some(tones) = keypad_tones(&typed)
     {
+        state.refused = None;
         effects.push(Effect::Phone(PhoneCommand::SendTones(tones)));
     }
 }
@@ -222,7 +224,12 @@ pub(super) fn call_changed(
     at: Timestamp,
     effects: &mut Vec<Effect>,
 ) {
-    state.waiting_notice = None;
+    if state
+        .refused
+        .is_some_and(|refused| refused.until_calls_change)
+    {
+        state.refused = None;
+    }
     let Some(known) = state.call_mut(call) else {
         return;
     };
@@ -284,6 +291,7 @@ pub(super) fn answer(state: &mut State, call: CallId, effects: &mut Vec<Effect>)
     match state.call_mut(call) {
         Some(known) if known.rings_here() => {
             known.request = Request::Answer;
+            state.refused = None;
             effects.push(Effect::Phone(PhoneCommand::Answer(call)));
             bring_audio_here(state, Some(call), effects);
         }
@@ -300,6 +308,7 @@ pub(super) fn decline(state: &mut State, call: CallId, effects: &mut Vec<Effect>
     match state.call_mut(call) {
         Some(known) if known.rings_here() => {
             known.request = Request::Decline;
+            state.refused = None;
             effects.push(Effect::Phone(PhoneCommand::HangUp(call)));
         }
         Some(known) if known.request == Request::Decline => {}
@@ -346,6 +355,7 @@ pub(super) fn hang_up(state: &mut State, call: CallId, effects: &mut Vec<Effect>
             } else {
                 Request::HangUp
             };
+            state.refused = None;
             effects.push(Effect::Phone(PhoneCommand::HangUp(call)));
         }
         None => effects.push(Effect::ReportError(Failure::NoSuchCall)),
@@ -391,7 +401,14 @@ fn end_call(state: &mut State, call: CallId, at: Timestamp, effects: &mut Vec<Ef
         return;
     };
     let ended = state.calls.remove(index);
-    state.waiting_notice = None;
+    // A refusal goes with the Calls it was about.
+    if state
+        .refused
+        .is_some_and(|refused| refused.until_calls_change || refused.ringing == Some(call))
+        || state.calls.is_empty()
+    {
+        state.refused = None;
+    }
     if state.unwanted == Some(call) {
         state.unwanted = None;
     } else if ended.has_call_window() {

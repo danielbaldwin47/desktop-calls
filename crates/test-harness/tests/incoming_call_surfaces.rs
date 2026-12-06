@@ -578,3 +578,27 @@ fn a_narrowband_call_does_not_show_hd() {
         None
     );
 }
+
+/// The Phone refuses the Answer (#440): the Banner comes back, saying so,
+/// and the Call rings on.
+#[test]
+fn a_refused_answer_says_so_on_the_banner_that_comes_back() {
+    let harness = connected(Harness::builder().headless_screen());
+    harness.simulated_phone().enable_quirk("answer-refused");
+    let (_, call) = ring_until_banner(&harness);
+
+    harness.answer(call);
+
+    let error = harness.wait_for_app_error(DEADLINE);
+    assert_eq!(error.kind, "answer-failed");
+    let sentence = "Couldn't answer. Answer on your phone.";
+    let state = harness.wait_for_app("the Banner says why it is back", DEADLINE, |state| {
+        state
+            .surface("banner")
+            .and_then(|banner| banner.get("notice"))
+            .map(String::as_str)
+            == Some(sentence)
+    });
+    assert!(state.ringing);
+    assert!(call_window(&state).is_none());
+}

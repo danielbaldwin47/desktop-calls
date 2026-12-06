@@ -13,10 +13,11 @@
 //! hold or end, so Answer is: PipeWire's `SwapCalls` (`AT+CHLD=2`), which
 //! accepts the Waiting Call and keeps the held one.
 
+use super::State;
 use super::audio::bring_audio_here;
-use super::input::{Effect, Input, PhoneCommand, Timer};
+use super::input::{Effect, Input, PhoneCommand};
+use super::phone::{Refused, show_refusal};
 use super::view::WaitingOptions;
-use super::{NOTICE_MS, State};
 use crate::call::{AudioLocation, Call, CallId, CallState, Request};
 use crate::messages::Failure;
 
@@ -109,7 +110,7 @@ pub(super) fn end_and_answer(state: &mut State, effects: &mut Vec<Effect>) {
             state.unconnected_call(),
         )
     {
-        state.waiting_notice = None;
+        state.refused = None;
         if let Some(call) = state.call_mut(waiting) {
             call.request = Request::Answer;
         }
@@ -160,7 +161,7 @@ fn answer_waiting(
     let Some(waiting) = state.waiting_call().map(|call| call.id) else {
         return;
     };
-    state.waiting_notice = None;
+    state.refused = None;
     if let Some(call) = state.call_mut(waiting) {
         call.request = Request::Answer;
     }
@@ -180,7 +181,7 @@ pub(super) fn swap(state: &mut State, effects: &mut Vec<Effect>) {
         effects.push(Effect::ReportError(failure));
         return;
     }
-    state.waiting_notice = None;
+    state.refused = None;
     effects.push(Effect::Phone(PhoneCommand::Swap));
 }
 
@@ -215,18 +216,13 @@ pub(super) fn call_waiting_failed(
         PhoneCommand::Swap => Failure::SwapFailed,
         _ => return,
     };
-    state.waiting_notice = Some(failure);
-    state.waiting_notices += 1;
-    effects.push(Effect::ReportError(failure));
-    effects.push(Effect::StartTimer {
-        timer: Timer::DismissCallWaitingNotice(state.waiting_notices),
-        after_ms: NOTICE_MS,
-    });
-}
-
-/// The Call Window has said for long enough why the Phone refused.
-pub(super) fn dismiss_notice(state: &mut State, notice: u32) {
-    if notice == state.waiting_notices {
-        state.waiting_notice = None;
-    }
+    show_refusal(
+        state,
+        Refused {
+            failure,
+            ringing: None,
+            until_calls_change: true,
+        },
+        effects,
+    );
 }

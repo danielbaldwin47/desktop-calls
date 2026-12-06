@@ -6,8 +6,10 @@
 //! it the keyboard and the letters that then act. Once it has it, each
 //! choice shows its letter as a keycap and the footer says Escape gives the
 //! keyboard back. A Waiting Call's choices say, under their labels, what
-//! happens to the user's other Call.
+//! happens to the user's other Call. When the Phone refused the user's
+//! Answer or Decline, a notice under who is calling says so.
 
+use super::icons::{Icon, IconView};
 use super::{
     Anchor, SharedReport, Surface, Who, animations_on, class, detail_label, has_command_modifier,
     set_class,
@@ -33,6 +35,10 @@ pub(super) struct Banner {
     initial: gtk::Label,
     caller: gtk::Label,
     meta: gtk::Label,
+    /// Why the Banner is back, in the warning tint: the Phone refused the
+    /// user's Answer or Decline.
+    notice: gtk::Box,
+    notice_text: gtk::Label,
     decline: Choice,
     answer: Choice,
     /// Hold & Answer, on a row of its own as the choice that loses nothing.
@@ -169,6 +175,8 @@ impl Banner {
         who_row.append(&initial);
         who_row.append(&who);
 
+        let (notice, notice_text) = notice_row();
+
         let decline = Choice::new(
             &surface,
             BannerChoice::Decline,
@@ -211,6 +219,7 @@ impl Banner {
         let content = gtk::Box::new(gtk::Orientation::Vertical, space::M);
         content.append(&eyebrow_row);
         content.append(&who_row);
+        content.append(&notice);
         content.append(&hold_and_answer.button);
         content.append(&buttons);
         content.append(&footer);
@@ -222,6 +231,8 @@ impl Banner {
             initial,
             caller,
             meta,
+            notice,
+            notice_text,
             decline,
             answer,
             hold_and_answer,
@@ -309,6 +320,7 @@ impl Banner {
         }
         let mut content = BTreeMap::from([("call".to_owned(), view.call.to_string())]);
         self.show_who(view, &mut content);
+        self.show_notice(view, &mut content);
         let eyebrow = messages::label(if view.waiting.is_some() {
             Label::WaitingCall
         } else {
@@ -422,6 +434,17 @@ impl Banner {
         who.report(content);
     }
 
+    /// Why the Banner is back, if the Phone refused the user's Answer or
+    /// Decline.
+    fn show_notice(&self, view: &BannerView, content: &mut BTreeMap<String, String>) {
+        let text = view.notice.map(|notice| messages::failure(notice).text);
+        self.notice_text.set_text(text.unwrap_or_default());
+        self.notice.set_visible(text.is_some());
+        if let Some(text) = text {
+            content.insert("notice".to_owned(), text.to_owned());
+        }
+    }
+
     /// The footer line: keycaps with the words between them.
     fn show_footer(
         &self,
@@ -480,6 +503,26 @@ impl Banner {
         }
         *self.footer_parts.borrow_mut() = parts;
     }
+}
+
+/// The notice row, hidden, in the warning tint as the Call Window's, and
+/// its text.
+fn notice_row() -> (gtk::Box, gtk::Label) {
+    let icon = IconView::new(Icon::Warning);
+    icon.area.set_valign(gtk::Align::Start);
+    icon.area.add_css_class("notice-icon");
+    let text = gtk::Label::new(None);
+    text.set_xalign(0.0);
+    text.set_wrap(true);
+    text.set_hexpand(true);
+    // Wraps within the Banner's width rather than widening it.
+    text.set_max_width_chars(1);
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    row.add_css_class(class::NOTICE);
+    row.append(&icon.area);
+    row.append(&text);
+    row.set_visible(false);
+    (row, text)
 }
 
 /// The label of `choice`'s button.

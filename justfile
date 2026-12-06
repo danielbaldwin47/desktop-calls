@@ -333,7 +333,9 @@ install:
 
 # Turn calls back on (unblocking a Phone Desktop Calls blocked, through the
 # running service), stop Desktop Calls and remove what `just install`
-# installed. Contacts and Call History cached in ~/.cache/desktop-calls stay.
+# installed, and the keybinding and audio drop-in the app added (restoring
+# what it commented out). The settings, state and cache stay; it says how to
+# remove them.
 [no-exit-message]
 uninstall:
     /usr/bin/python3 tools/install.py --turn-calls-on

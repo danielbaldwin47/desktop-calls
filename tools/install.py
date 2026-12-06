@@ -24,6 +24,13 @@ It installs, in the user's own directories:
   $XDG_DATA_HOME/applications/<app id>.desktop                launcher entry, tel: links
   $XDG_DATA_HOME/doc/desktop-calls/android-ringtones/         the Android ringtones' NOTICE and LICENSE
 
+Removal also takes out what the app itself wrote into the user's config,
+only where it can tell the text is its own (#445): its keybinding line in
+$XDG_CONFIG_HOME/hypr/bindings.lua, and the WirePlumber drop-in it wrote,
+known by its first line, with each setting it commented out in the user's
+other drop-ins put back. It prints the settings, state and cache it leaves,
+with the command that removes each. None of this runs with DESTDIR set.
+
 XDG_DATA_HOME defaults to ~/.local/share. Each file that names the binary
 names it by its installed path. With DESTDIR set, the files go under DESTDIR
 instead, still naming the installed path, as a package build stages them.
@@ -46,6 +53,16 @@ from pathlib import Path
 REPOSITORY = Path(__file__).resolve().parent.parent
 APP_ID = "io.github.danielbaldwin47.DesktopCalls"
 UNIT = "desktop-calls.service"
+# The keybinding the app adds to Omarchy's bindings.lua: its keys and its
+# description (crates/core/src/keybinding.rs), and its command, a Lua string.
+KEYBINDING = re.compile(r'o\.bind\("SUPER \+ ALT \+ C", "Desktop Calls", "((?:[^"\\]|\\.)*)"\)')
+# The first line of the WirePlumber drop-in the app writes, and its names
+# (crates/desktop-calls/src/wireplumber.rs).
+DROP_IN_HEADER = "# Written by Desktop Calls when you chose Set up audio: hands-free with"
+DROP_INS = ("60-desktop-calls.conf", "60-desktop-calls-audio.conf")
+# A setting the app commented out when it moved it to one of DROP_INS: what
+# was before it on its line, the drop-in, and the setting's first line.
+MOVED = re.compile(r"^(.*?)# Moved to (\S+) by Desktop Calls: (.*)$")
 # Runs the path given as its first argument with the rest. env would not do:
 # it reads any word containing "=" as an assignment, even after "--".
 RUN_ARGUMENT = """/bin/sh -c 'exec "$0" "$@"'"""
@@ -196,11 +213,196 @@ def turn_calls_on() -> None:
         )
 
 
+def config_home() -> Path:
+    """$XDG_CONFIG_HOME, with the XDG default of ~/.config; a relative
+    XDG_CONFIG_HOME is ignored, as the spec says."""
+    config = os.environ.get("XDG_CONFIG_HOME") or ""
+    return Path(config) if os.path.isabs(config) else Path(os.environ["HOME"]) / ".config"
+
+
+def is_our_keybinding(line: str) -> bool:
+    """Whether `line` is the Hyprland keybinding the app adds to
+    bindings.lua (crates/core/src/keybinding.rs, `line`): its keys, its
+    description, and a command that runs a binary named desktop-calls."""
+    match = KEYBINDING.fullmatch(line.strip())
+    if not match:
+        return False
+    command = re.sub(r"\\(.)", r"\1", match[1])
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    return len(words) == 1 and Path(words[0]).name == "desktop-calls"
+
+
+def write_in_place(path: Path, text: str) -> None:
+    """Rewrites `path` whole, through a link if it is one, keeping its
+    permissions, as the app writes the files it edits."""
+    target = path.resolve()
+    mode = target.stat().st_mode & 0o7777
+    write_atomically(target, lambda file: file.write(text.encode()))
+    target.chmod(mode)
+
+
+def remove_keybinding(config: Path) -> None:
+    """Takes the app's keybinding line out of Omarchy's bindings.lua, which
+    would otherwise run a binary that is gone."""
+    bindings = config / "hypr/bindings.lua"
+    if not bindings.is_file():
+        return
+    try:
+        lines = bindings.read_text().splitlines(keepends=True)
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"Couldn't read {bindings} ({error}); a Desktop Calls keybinding may stay.", file=sys.stderr)
+        return
+    kept = [line for line in lines if not is_our_keybinding(line)]
+    if len(kept) == len(lines):
+        return
+    try:
+        write_in_place(bindings, "".join(kept))
+    except OSError as error:
+        print(f"Couldn't remove the Desktop Calls keybinding from {bindings} ({error}).", file=sys.stderr)
+        return
+    print(f"Removed the Desktop Calls keybinding from {bindings}")
+
+
+def restored(text: str, removed: set[str]) -> tuple[str, int, int]:
+    """`text` with each setting the app commented out when it moved it to
+    one of `removed` put back: the text, how many were put back, and how
+    many couldn't be, because their end couldn't be found."""
+    lines = text.splitlines(keepends=True)
+    out: list[str] = []
+    put_back = left = 0
+    index = 0
+    while index < len(lines):
+        match = MOVED.match(lines[index])
+        if not match or match[2] not in removed:
+            out.append(lines[index])
+            index += 1
+            continue
+        # The setting's first line, then each further line of it with "# "
+        # before it, up to the line that closes what it opened.
+        setting = [match[1] + match[3] + "\n"]
+        end = index + 1
+        while not balanced("".join(setting)) and end < len(lines) and lines[end].startswith("# "):
+            setting.append(lines[end][2:])
+            end += 1
+        if balanced("".join(setting)):
+            if not lines[end - 1].endswith("\n"):
+                setting[-1] = setting[-1].removesuffix("\n")
+            out.extend(setting)
+            put_back += 1
+            index = end
+        else:
+            out.append(lines[index])
+            left += 1
+            index += 1
+    return "".join(out), put_back, left
+
+
+def balanced(text: str) -> bool:
+    """Whether every bracket and brace `text` opens, outside a string or a
+    `#` comment, it also closes."""
+    depth = 0
+    for line in text.splitlines():
+        quoted = False
+        for character in line:
+            if character == '"':
+                quoted = not quoted
+            elif quoted:
+                continue
+            elif character == "#":
+                break
+            elif character in "[{":
+                depth += 1
+            elif character in "]}":
+                depth -= 1
+    return depth == 0
+
+
+def remove_audio_settings(config: Path) -> None:
+    """Takes out the WirePlumber drop-in the app wrote when the user chose
+    Set up audio, known by its first line, and puts back what it commented
+    out in the user's other drop-ins."""
+    folder = config / "wireplumber/wireplumber.conf.d"
+    ours = set()
+    for name in DROP_INS:
+        path = folder / name
+        try:
+            first_line = path.read_text().split("\n", 1)[0] if path.is_file() else ""
+        except (OSError, UnicodeDecodeError):
+            first_line = ""
+        if first_line.startswith(DROP_IN_HEADER):
+            ours.add(name)
+    if not ours:
+        return
+    # What was moved comes back first, so a failure leaves the drop-in that
+    # holds the settings in its place.
+    for path in sorted(folder.glob("*.conf")):
+        if path.name in ours:
+            continue
+        try:
+            text = path.read_text()
+        except (OSError, UnicodeDecodeError):
+            continue
+        new_text, put_back, left = restored(text, ours)
+        if put_back:
+            try:
+                write_in_place(path, new_text)
+            except OSError as error:
+                print(
+                    f"Couldn't put back what Desktop Calls moved in {path} ({error}), so its "
+                    "audio settings stay too.",
+                    file=sys.stderr,
+                )
+                return
+            print(f"Put back {put_back} setting{'s' if put_back != 1 else ''} Desktop Calls had moved, in {path}")
+        if left:
+            print(
+                f"{path} still has {left} setting{'s' if left != 1 else ''} Desktop Calls commented out "
+                "(lines starting \"# Moved to\"); remove the \"# \" to put them back.",
+                file=sys.stderr,
+            )
+    for name in sorted(ours):
+        try:
+            (folder / name).unlink()
+        except OSError as error:
+            print(f"Couldn't remove {folder / name} ({error}).", file=sys.stderr)
+            continue
+        print(f"Removed {folder / name}")
+    print("To apply the audio settings now: systemctl --user restart wireplumber")
+
+
+def kept_paths() -> list[Path]:
+    """What removal leaves: the user's settings, the app's state and its
+    cache, where they exist."""
+    home = Path(os.environ["HOME"])
+    state = os.environ.get("XDG_STATE_HOME") or ""
+    cache = os.environ.get("XDG_CACHE_HOME") or ""
+    candidates = [
+        config_home() / "desktop-calls",
+        (Path(state) if os.path.isabs(state) else home / ".local/state") / "desktop-calls",
+        (Path(cache) if os.path.isabs(cache) else home / ".cache") / "desktop-calls",
+    ]
+    return [path for path in candidates if path.exists()]
+
+
 def remove() -> None:
     for path in installed_files():
         if staged(path).exists():
             staged(path).unlink()
             print(f"Removed {staged(path)}")
+    # A package build stages its files: the user's own config isn't there.
+    if os.environ.get("DESTDIR"):
+        return
+    config = config_home()
+    remove_keybinding(config)
+    remove_audio_settings(config)
+    kept = kept_paths()
+    if kept:
+        print("Kept your settings, call history and logs. To remove them too:")
+        for path in kept:
+            print(f"  rm -r {shlex.quote(str(path))}")
 
 
 def uninstall() -> None:

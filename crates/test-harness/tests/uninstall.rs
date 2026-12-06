@@ -86,7 +86,14 @@ fn said(output: &Output) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     let mut lines = String::new();
-    for line in text.lines().filter(|line| !line.starts_with("Removed ")) {
+    // What was removed, and what stays and how to remove it, are said
+    // after the Phone's line (#445).
+    let removal = |line: &&str| {
+        line.starts_with("Removed ")
+            || line.starts_with("Kept your settings")
+            || line.starts_with("  rm -r ")
+    };
+    for line in text.lines().filter(|line| !removal(line)) {
         lines.push_str(line);
         lines.push('\n');
     }

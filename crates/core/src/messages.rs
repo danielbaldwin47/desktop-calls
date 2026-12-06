@@ -32,9 +32,9 @@ pub use call_pill::{
 };
 pub use call_window::{call_window_escape, contact_lost, elapsed, live_notice_heading, state_line};
 pub use calls_off::{
-    SetupCallsOffText, calls_kept_on, calls_off_for_too_long, calls_off_pending_status,
-    calls_off_status, calls_off_until_unreadable, calls_off_waits, calls_turned,
-    calls_turned_notice, phone_left_blocked_by_removal, phone_unblocked_for_removal,
+    SetupCallsOffText, calls_already_on, calls_kept_on, calls_off_for_too_long,
+    calls_off_pending_status, calls_off_status, calls_off_until_unreadable, calls_off_waits,
+    calls_turned, calls_turned_notice, phone_left_blocked_by_removal, phone_unblocked_for_removal,
     quiet_hours_cleared, quiet_hours_set, quiet_hours_status, quiet_hours_unreadable,
     setup_calls_off,
 };
@@ -237,7 +237,7 @@ pub fn failure(failure: Failure) -> Message {
     let (text, next_action) = match failure {
         Failure::ServiceNotRunning => (
             "Desktop Calls isn't running.",
-            Some(NextAction::Command("desktop-calls service")),
+            Some(NextAction::Command("systemctl --user start desktop-calls")),
         ),
         Failure::UnexpectedReply => (
             "Desktop Calls gave a reply this command doesn't understand. Is an older version still running?",
@@ -450,13 +450,69 @@ pub fn mute_toggled(muted: bool) -> &'static str {
     if muted { "Muted." } else { "Unmuted." }
 }
 
-/// One sentence saying whether the Phone is connected.
+/// What `desktop-calls status` prints: whether the Phone is connected, and
+/// each of `problems` with its command (see [`problem_lines`]).
 /// `hands_free_lost`: the Phone is in range without hands-free, which the
 /// Desktop is connecting again (ticket #216). `contact_lost`: the Desktop
 /// has lost contact with the live Call, which carries on on the Phone; the
-/// status says so in the Call Window's words (ticket #152).
+/// status says so in the Call Window's words (ticket #152). A Problem that
+/// keeps the Phone away comes first, and the Phone isn't blamed for it; a
+/// lost pairing is said once, by the connection line (#445).
 #[must_use]
 pub fn status(
+    connection_state: &ConnectionState,
+    phone: Option<&Phone>,
+    hands_free_lost: bool,
+    contact_lost: bool,
+    problems: &[ProblemKind],
+) -> String {
+    let kept_away = problems.iter().any(|problem| problem.keeps_phone_away());
+    let mut connection = match (connection_state, phone) {
+        (ConnectionState::Connecting | ConnectionState::Disconnected, Some(phone))
+            if kept_away && !contact_lost && !hands_free_lost =>
+        {
+            format!("{} can't connect until that's put right.", describe(phone))
+        }
+        _ => connection_line(connection_state, phone, hands_free_lost, contact_lost),
+    };
+    if matches!(
+        connection_state,
+        ConnectionState::NotSetUp | ConnectionState::PairingLost
+    ) || phone.is_none()
+    {
+        connection.push_str("\n  desktop-calls connect");
+    }
+    let problems: Vec<ProblemKind> = problems
+        .iter()
+        .copied()
+        .filter(|problem| *problem != ProblemKind::PairingLost)
+        .collect();
+    let mut lines = problem_lines(&problems);
+    if kept_away {
+        lines.push(connection);
+    } else {
+        lines.insert(0, connection);
+    }
+    lines.join("\n")
+}
+
+/// Each of `problems` as `desktop-calls status` prints it: its heading
+/// and sentence, then its command, if any, on a line of its own.
+#[must_use]
+pub fn problem_lines(problems: &[ProblemKind]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for problem in problems {
+        let message = self::problem(*problem);
+        lines.push(format!("{}. {}", problem_heading(*problem), message.text));
+        if let Some(NextAction::Command(command)) = message.next_action {
+            lines.push(format!("  {command}"));
+        }
+    }
+    lines
+}
+
+/// One sentence saying whether the Phone is connected.
+fn connection_line(
     connection_state: &ConnectionState,
     phone: Option<&Phone>,
     hands_free_lost: bool,

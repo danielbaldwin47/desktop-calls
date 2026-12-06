@@ -28,6 +28,40 @@ pub enum ProblemKind {
 }
 
 impl ProblemKind {
+    /// Every Problem.
+    pub const ALL: [Self; 8] = [
+        Self::ContactsDenied,
+        Self::ContactsPromptUnanswered,
+        Self::PairingLost,
+        Self::BluetoothOff,
+        Self::BluetoothBlocked,
+        Self::ContactsSupportMissing,
+        Self::AudioNotSetUp,
+        Self::BluezHandsFree,
+    ];
+
+    /// The Problem of `kind`, as the control interface's `Problems`
+    /// carries it, or `None` for a kind this version doesn't know.
+    #[must_use]
+    pub fn parse(kind: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|problem| problem.as_str() == kind)
+    }
+
+    /// Whether, while it stands, the Phone can't connect for Calls: one of
+    /// the Desktop's own Problems but missing Contacts support.
+    #[must_use]
+    pub fn keeps_phone_away(self) -> bool {
+        matches!(
+            self,
+            Self::BluetoothOff
+                | Self::BluetoothBlocked
+                | Self::AudioNotSetUp
+                | Self::BluezHandsFree
+        )
+    }
+
     /// The lower-case kind the control interface's `Problems` carries.
     #[must_use]
     pub fn as_str(self) -> &'static str {

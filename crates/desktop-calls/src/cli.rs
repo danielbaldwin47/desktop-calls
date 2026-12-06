@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::process::ExitCode;
 
 use desktop_calls_core::clock::MORNING;
-use desktop_calls_core::messages::{self, Failure, NextAction};
+use desktop_calls_core::messages::{self, Failure, NextAction, ProblemKind};
 use desktop_calls_core::{AudioLocation, ConnectionState, Phone, QuietHours, TimeOfDay, Timestamp};
 use glib::MainContext;
 use zbus::fdo::PropertiesProxy;
@@ -28,6 +28,8 @@ struct Status {
     calls_off: (String, u64, bool),
     /// The Quiet Hours set, if any.
     quiet_hours: Option<QuietHours>,
+    /// What is wrong that the user can put right.
+    problems: Vec<ProblemKind>,
 }
 
 /// `desktop-calls status [--json]`: prints whether the Phone is connected.
@@ -56,7 +58,12 @@ pub fn status(json: bool) -> ExitCode {
             let (state, until, pending) = &status.calls_off;
             let until = (*until != 0).then(|| clock::local_time(Timestamp(until * 1_000)));
             match messages::calls_off_status(state == "off", until) {
-                Some(line) => println!("{line}"),
+                Some(line) => {
+                    println!("{line}");
+                    for line in messages::problem_lines(&status.problems) {
+                        println!("{line}");
+                    }
+                }
                 None => println!(
                     "{}",
                     messages::status(
@@ -64,6 +71,7 @@ pub fn status(json: bool) -> ExitCode {
                         status.phone.as_ref(),
                         status.hands_free_lost,
                         status.contact_lost,
+                        &status.problems,
                     )
                 ),
             }
@@ -145,18 +153,23 @@ pub fn calls_off(length: Option<&str>, until: Option<&str>, until_morning: bool)
 /// `desktop-calls calls on`: turns calls on, or keeps them on while a
 /// turn-off waits for the last Call to end. It always sends `TurnCallsOn`,
 /// which does both, so a Call ending between the status read and the
-/// request still leaves calls on; the status only picks what is said.
+/// request still leaves calls on; the status only picks what is said:
+/// with calls on already, that they are, or that no Phone is set up (#445).
 pub fn calls_on() -> ExitCode {
     let context = MainContext::default();
-    let pending = context
+    let status = context
         .block_on(read_status(GlibRuntime::new(context.clone())))
-        .is_ok_and(|status| status.calls_off.2);
-    turn_calls("TurnCallsOn", &(), move |_| {
-        if pending {
-            messages::calls_kept_on().to_owned()
-        } else {
-            messages::calls_turned(false, None)
+        .ok();
+    turn_calls("TurnCallsOn", &(), move |_| match status {
+        Some(status) if status.calls_off.2 => messages::calls_kept_on().to_owned(),
+        Some(status) if status.calls_off.0 == "on" => {
+            if status.connection_state == ConnectionState::NotSetUp {
+                messages::status(&ConnectionState::NotSetUp, None, false, false, &[])
+            } else {
+                messages::calls_already_on().to_owned()
+            }
         }
+        _ => messages::calls_turned(false, None),
     })
 }
 
@@ -408,24 +421,27 @@ async fn connect(runtime: GlibRuntime) -> Result<Connection, Failure> {
 
 /// What a failed call to the long-running process means for the user.
 fn failure_of(error: &zbus::Error) -> Failure {
-    match error {
-        zbus::Error::FDO(fdo)
-            if matches!(
-                **fdo,
-                zbus::fdo::Error::ServiceUnknown(_) | zbus::fdo::Error::NameHasNoOwner(_)
-            ) =>
-        {
-            Failure::ServiceNotRunning
-        }
-        zbus::Error::MethodError(name, _, _)
-            if matches!(
-                name.as_str(),
-                "org.freedesktop.DBus.Error.ServiceUnknown"
-                    | "org.freedesktop.DBus.Error.NameHasNoOwner"
-            ) =>
-        {
-            Failure::ServiceNotRunning
-        }
+    let name = match error {
+        zbus::Error::FDO(fdo) => zbus::DBusError::name(&**fdo).to_string(),
+        zbus::Error::MethodError(name, _, _) => name.to_string(),
+        _ => return Failure::UnexpectedReply,
+    };
+    failure_named(&name)
+}
+
+/// What the D-Bus error `name` means for the user. The names are the
+/// D-Bus reference implementation's (`dbus-protocol.h`), as zbus's
+/// `fdo::Error` has them: the bus couldn't start the service it was asked
+/// for (`Spawn.*`), or the service never answered (`NoReply`, `Timeout`,
+/// `TimedOut`).
+fn failure_named(name: &str) -> Failure {
+    let Some(name) = name.strip_prefix("org.freedesktop.DBus.Error.") else {
+        return Failure::UnexpectedReply;
+    };
+    match name {
+        "ServiceUnknown" | "NameHasNoOwner" => Failure::ServiceNotRunning,
+        "NoReply" | "Timeout" | "TimedOut" => Failure::ServiceFailedToStart,
+        spawn if spawn.starts_with("Spawn.") => Failure::ServiceFailedToStart,
         _ => Failure::UnexpectedReply,
     }
 }
@@ -480,6 +496,15 @@ async fn read_status(runtime: GlibRuntime) -> Result<Status, Failure> {
             })
             .flatten()
         });
+    // Nor does an older one; a kind this version doesn't know is left out.
+    let problems = properties
+        .get("Problems")
+        .cloned()
+        .and_then(|value| <Vec<(String, String, String)>>::try_from(value).ok())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|(kind, _, _)| ProblemKind::parse(kind))
+        .collect();
     Ok(Status {
         connection_state,
         phone: (!address.is_empty()).then_some(Phone { name, address }),
@@ -487,6 +512,7 @@ async fn read_status(runtime: GlibRuntime) -> Result<Status, Failure> {
         contact_lost,
         calls_off,
         quiet_hours,
+        problems,
     })
 }
 

@@ -11,15 +11,30 @@ calls there while the phone stays in your pocket.
 ## Install
 
 Needs PipeWire with its Bluetooth telephony support, BlueZ, and `bluez-obex`
-for contacts. Pair the phone first, then:
+for contacts. Install first, before pairing the phone:
 
 ```sh
 just install    # build, install for this user, and start
+```
+
+The setup window then opens by itself. It pairs your phone, fixes what this
+computer needs (such as its audio settings), asks your phone to share contacts,
+and offers a keybinding. If your phone was paired before you installed, Desktop
+Calls uses it at once and the window doesn't open: run `desktop-calls connect`
+to open it.
+
+To place a call, press Super+Alt+C if you added the keybinding, or choose
+**New call…** in the Desktop Calls menu in the bar.
+
+```sh
 just uninstall  # turn calls back on, stop and remove
 ```
 
 Uninstalling turns calls back on: if you turned calls off, your phone is
-unblocked first, so it can connect to this computer again.
+unblocked first, so it can connect to this computer again. It also removes the
+keybinding and audio settings Desktop Calls added, and restores any of your
+settings it had commented out. Your Desktop Calls settings, call history and
+logs stay; it prints how to remove them.
 
 `just --list` shows every other recipe. Licensed under the GPL-3.0 (see
 [LICENSE](LICENSE)).

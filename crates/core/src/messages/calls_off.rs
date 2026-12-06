@@ -151,6 +151,13 @@ pub fn calls_kept_on() -> &'static str {
     "Calls stay on: they won't turn off when this call ends."
 }
 
+/// What `desktop-calls calls on` said when calls were on already, with no
+/// turn-off waiting.
+#[must_use]
+pub fn calls_already_on() -> &'static str {
+    "Calls are already on."
+}
+
 /// What `desktop-calls calls off` or `calls on` did. Calls turned off come
 /// back on at `until`, or when the user turns them on.
 #[must_use]

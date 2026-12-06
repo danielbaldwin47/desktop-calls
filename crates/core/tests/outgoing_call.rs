@@ -700,3 +700,82 @@ fn a_call_not_placed_has_no_state_line_its_notice_says_why() {
     assert_eq!(window.state_line, None);
     assert_eq!(window.notice, Some(Failure::PhoneOutOfRange));
 }
+
+#[test]
+fn a_dial_hung_up_before_the_phone_reports_it_doesnt_refuse_the_next() {
+    let (state, effects) = run(
+        dialled(),
+        [Input::CancelDial, Input::Dial("01632 960001".to_owned())],
+    );
+    assert_eq!(reported(&effects), Vec::<Failure>::new());
+    // The Phone is busy placing the first: the next waits for it to go.
+    assert!(
+        !phone_commands(&effects).contains(&PhoneCommand::Dial("01632960001".to_owned())),
+        "{effects:?}"
+    );
+    let window = state.surfaces().call_window.expect("the Call Window shows");
+    assert_eq!(window.phase, CallWindowPhase::Calling);
+    assert_eq!(window.caller, Caller::Number("01632960001".to_owned()));
+
+    // The first appears: it is hung up, and the window still shows the next.
+    let (state, effects) = run(
+        state,
+        [Input::CallAdded {
+            call: CALL,
+            state: CallState::Alerting,
+            caller: number(),
+            at: Timestamp(1_000),
+        }],
+    );
+    assert_eq!(phone_commands(&effects), vec![PhoneCommand::HangUp(CALL)]);
+    let window = state.surfaces().call_window.expect("the Call Window shows");
+    assert_eq!(window.caller, Caller::Number("01632960001".to_owned()));
+
+    // Once it has gone, the next is placed, and its Call is the one shown.
+    let (state, effects) = run(
+        state,
+        [Input::CallEnded {
+            call: CALL,
+            at: Timestamp(2_000),
+        }],
+    );
+    assert!(
+        phone_commands(&effects).contains(&PhoneCommand::Dial("01632960001".to_owned())),
+        "{effects:?}"
+    );
+    let (state, effects) = run(
+        state,
+        [Input::CallAdded {
+            call: CallId(2),
+            state: CallState::Alerting,
+            caller: Caller::Number("01632960001".to_owned()),
+            at: Timestamp(3_000),
+        }],
+    );
+    assert_eq!(phone_commands(&effects), Vec::<PhoneCommand>::new());
+    let window = state.surfaces().call_window.expect("the Call Window shows");
+    assert_eq!(window.call, Some(CallId(2)));
+}
+
+#[test]
+fn a_dial_hung_up_that_the_phone_never_places_lets_the_next_go_at_once() {
+    for gone in [
+        Input::PhoneCommandFailed(PhoneCommand::Dial("07700900123".to_owned())),
+        Input::TimerFired(Timer::DialTimedOut(1)),
+    ] {
+        let (state, _) = run(
+            dialled(),
+            [Input::CancelDial, Input::Dial("01632 960001".to_owned())],
+        );
+
+        let (state, effects) = run(state, [gone]);
+
+        assert!(
+            phone_commands(&effects).contains(&PhoneCommand::Dial("01632960001".to_owned())),
+            "{effects:?}"
+        );
+        assert_eq!(reported(&effects), Vec::<Failure>::new());
+        let window = state.surfaces().call_window.expect("the Call Window shows");
+        assert_eq!(window.phase, CallWindowPhase::Calling);
+    }
+}

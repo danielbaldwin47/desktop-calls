@@ -490,6 +490,9 @@ pub enum Timer {
     /// Calls from the earlier run that haven't shown again by now aren't
     /// live any more.
     ForgetEarlierRun,
+    /// Calls lost with the Phone that it hasn't listed again by now, since
+    /// it came back for the time with this number, had ended.
+    ForgetLostCalls(u32),
     /// Time to ask BlueZ to connect the Phone again, after the wait with
     /// this number.
     Reconnect(u32),
@@ -567,6 +570,9 @@ pub enum Effect {
     /// Show the Missed Call notification, replacing the one with the same
     /// `notification` id if it is still shown.
     NotifyMissedCall(MissedCallNotice),
+    /// Close the Missed Call notification with this `notification` id, if
+    /// it is still shown: the user has dealt with its Missed Calls.
+    CloseMissedCallNotification(CallId),
     /// Show the confirmation that the user turned calls off or on by hand
     /// (ticket #231): a short, transient notification.
     NotifyCallsTurned(CallsTurnedNotice),

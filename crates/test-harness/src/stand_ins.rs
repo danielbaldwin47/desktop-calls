@@ -260,6 +260,8 @@ impl MenuEntry {
 #[derive(Default)]
 struct Records {
     notifications: Vec<Notification>,
+    /// The ids of the notifications the app closed, in order.
+    closed: Vec<u32>,
     next_notification_id: u32,
     /// Whether Omarchy's Do Not Disturb is on.
     do_not_disturb: bool,
@@ -329,6 +331,28 @@ impl StandIns {
     /// Every notification received so far, in order.
     pub fn notifications(&self) -> Vec<Notification> {
         self.shared.records().notifications.clone()
+    }
+
+    /// Waits until the app has closed notification `id`: whether it did
+    /// before `deadline` passed.
+    pub fn wait_for_closed(&self, deadline: Duration, id: u32) -> bool {
+        let end = Instant::now() + deadline;
+        let mut records = self.shared.records();
+        loop {
+            if records.closed.contains(&id) {
+                return true;
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            records = self
+                .shared
+                .changed
+                .wait_timeout(records, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
     }
 
     /// Turns Do Not Disturb on or off for the notifications that arrive
@@ -788,6 +812,8 @@ impl NotificationServer {
         id: u32,
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> zbus::fdo::Result<()> {
+        self.shared.records().closed.push(id);
+        self.shared.changed.notify_all();
         Ok(Self::notification_closed(&emitter, id, CLOSED_BY_CALL).await?)
     }
 

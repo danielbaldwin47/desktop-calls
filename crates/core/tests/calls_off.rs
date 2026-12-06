@@ -485,7 +485,7 @@ fn calls_kept_off_stay_off_when_blocking_the_phone_again_fails_at_startup() {
 }
 
 #[test]
-fn while_calls_are_being_turned_on_turn_calls_off_waits() {
+fn while_calls_are_being_turned_on_the_menu_offers_no_turn_off() {
     let (state, _) = run(off(), [Input::TurnCallsOn]);
     let view = state.indicator(&state.surfaces());
 
@@ -498,10 +498,6 @@ fn while_calls_are_being_turned_on_turn_calls_off_waits() {
         "{:?}",
         view.menu
     );
-    let (state, effects) = run(state, [Input::TurnCallsOff { until: None }]);
-    assert_eq!(effects, []);
-    let (state, _) = run(state, [blocked(false)]);
-    assert!(!state.calls_off());
 }
 
 #[test]
@@ -520,4 +516,45 @@ fn while_calls_are_off_a_problem_is_listed_but_asks_for_no_attention() {
     assert_eq!(view.look, IndicatorLook::Off);
     assert!(!view.problems.is_empty(), "{view:?}");
     assert!(!view.needs_attention);
+}
+
+/// A turn-off asked for while calls are turning on waits for the Phone to
+/// be unblocked, then calls go off.
+#[test]
+fn a_turn_off_while_calls_are_turning_on_applies_once_the_phone_is_unblocked() {
+    let (state, _) = run(off(), [Input::TurnCallsOn]);
+
+    let (state, effects) = run(state, [Input::TurnCallsOff { until: None }]);
+    assert!(
+        effects.contains(&calls_turned(CallsTurned::Off {
+            until: None,
+            for_an_hour: false
+        })),
+        "{effects:?}"
+    );
+
+    let (state, effects) = run(state, [blocked(false)]);
+    assert!(
+        effects.contains(&Effect::BlockPhone {
+            address: ADDRESS.to_owned(),
+            blocked: true,
+        }),
+        "{effects:?}"
+    );
+    assert_eq!(connects(&effects), Vec::<&Effect>::new());
+    assert!(state.calls_off());
+}
+
+/// Keep calls on, chosen after that, turns calls on as first asked.
+#[test]
+fn keep_calls_on_after_a_turn_off_while_turning_on_leaves_them_on() {
+    let (state, _) = run(
+        off(),
+        [Input::TurnCallsOn, Input::TurnCallsOff { until: None }],
+    );
+
+    let (state, effects) = run(state, [Input::KeepCallsOn, blocked(false)]);
+
+    assert!(!state.calls_off());
+    assert_eq!(connects(&effects).len(), 1, "{effects:?}");
 }

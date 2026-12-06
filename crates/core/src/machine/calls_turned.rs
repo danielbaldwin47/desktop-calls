@@ -50,7 +50,14 @@ impl State {
             return None;
         }
         match &self.calls_off {
-            CallsOff::Off { until, .. } => Some(CallsTurned::Off {
+            // Asked for while calls were turning on, it is off once the Phone
+            // is unblocked, which is a moment away.
+            CallsOff::Off { until, .. }
+            | CallsOff::TurningOn {
+                until,
+                exception: true,
+                ..
+            } => Some(CallsTurned::Off {
                 until: *until,
                 for_an_hour: self.is_for_an_hour(*until),
             }),

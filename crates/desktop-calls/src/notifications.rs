@@ -66,11 +66,18 @@ const CLOSED_BY_USER: u32 = 2;
 /// notification server's id for it.
 type Shown = Rc<RefCell<HashMap<CallId, u32>>>;
 
+/// What the notifications queue carries, in order: a notice to show, or a
+/// notification to close.
+enum Queued {
+    Show(MissedCallNotice, Published),
+    Close(CallId),
+}
+
 /// Shows Missed Call notifications, and reports what the user does with
 /// them.
 pub struct Notifier {
     session: Connection,
-    notices: UnboundedSender<(MissedCallNotice, Published)>,
+    notices: UnboundedSender<Queued>,
 }
 
 impl Notifier {
@@ -123,7 +130,17 @@ impl Notifier {
     /// (ticket #116).
     pub fn notify(&self, notice: MissedCallNotice, published: &Published) {
         // The queue only closes with the main context.
-        let _ = self.notices.unbounded_send((notice, published.clone()));
+        let _ = self
+            .notices
+            .unbounded_send(Queued::Show(notice, published.clone()));
+    }
+
+    /// Closes the notification with this `notification` id, if it is still
+    /// shown: the user has dealt with its Missed Calls. Never waits on the
+    /// notification server.
+    pub fn close(&self, notification: CallId) {
+        // The queue only closes with the main context.
+        let _ = self.notices.unbounded_send(Queued::Close(notification));
     }
 }
 
@@ -131,11 +148,21 @@ impl Notifier {
 /// notification it replaces.
 async fn show_all(
     session: Connection,
-    mut queued: UnboundedReceiver<(MissedCallNotice, Published)>,
+    mut queued: UnboundedReceiver<Queued>,
     shown: Shown,
     publisher: Publisher,
 ) {
-    while let Some((notice, published)) = queued.next().await {
+    while let Some(next) = queued.next().await {
+        let (notice, proof) = match next {
+            Queued::Show(notice, proof) => (notice, proof),
+            Queued::Close(notification) => {
+                let id = shown.borrow_mut().remove(&notification);
+                if let Some(id) = id {
+                    close(&session, id).await;
+                }
+                continue;
+            }
+        };
         let replaces = shown
             .borrow()
             .get(&notice.notification)
@@ -159,7 +186,7 @@ async fn show_all(
                 "Couldn't show the Missed Call notification"
             ),
         }
-        if let Err(error) = publisher.missed_call(&notice, &published).await {
+        if let Err(error) = publisher.missed_call(&notice, &proof).await {
             tracing::warn!(
                 event_kind = %EventKind::PublishFailed,
                 error_kind = "publish-failed",
@@ -167,6 +194,27 @@ async fn show_all(
                 "Couldn't signal the Missed Call on the control interface"
             );
         }
+    }
+}
+
+/// Closes the notification the server knows as `id`. Its
+/// `NotificationClosed` says the app closed it, so it comes back as no
+/// input.
+async fn close(session: &Connection, id: u32) {
+    let closed = session
+        .call_method(Some(NAME), PATH, Some(NAME), "CloseNotification", &(id,))
+        .await;
+    match closed {
+        Ok(_) => tracing::info!(
+            event_kind = %EventKind::MissedCall,
+            "Closed a Missed Call notification the user has dealt with"
+        ),
+        Err(error) => tracing::warn!(
+            event_kind = %EventKind::NotificationFailed,
+            error_kind = "close-failed",
+            detail = %error,
+            "Couldn't close the Missed Call notification"
+        ),
     }
 }
 

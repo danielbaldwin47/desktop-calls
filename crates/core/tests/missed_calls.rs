@@ -577,3 +577,105 @@ fn a_caller_reported_for_a_call_already_over_changes_nothing() {
 
     assert_eq!((after, effects), (state, Vec::new()));
 }
+
+/// Out of range: a dial is refused with the reason.
+fn out_of_range(state: State) -> State {
+    run(
+        state,
+        [Input::PhoneDisconnected {
+            address: ADDRESS.to_owned(),
+        }],
+    )
+    .0
+}
+
+/// In range again.
+fn back(state: State) -> State {
+    run(
+        state,
+        [
+            Input::PhoneConnected {
+                address: ADDRESS.to_owned(),
+            },
+            Input::PhoneCommandDone(PhoneCommand::KeepAudioOnPhone),
+        ],
+    )
+    .0
+}
+
+fn closed(effects: &[Effect]) -> Vec<CallId> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::CloseMissedCallNotification(notification) => Some(*notification),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_call_back_the_phone_cant_place_keeps_the_cue_and_the_notifications_count() {
+    let (state, _) = missed_from_alice(synced(), 1, 5_000);
+    let state = out_of_range(state);
+
+    let (state, effects) = run(state, [Input::CallBack(CallId(1))]);
+
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Phone(PhoneCommand::Dial(_)))),
+        "{effects:?}"
+    );
+    assert_eq!(state.unseen_missed_calls(), 1);
+    let (_, effects) = missed_from_alice(back(state), 2, 6_000);
+    assert_eq!(notices(&effects)[0].notification, CallId(1));
+    assert_eq!(notices(&effects)[0].count, 2);
+}
+
+#[test]
+fn a_call_back_placed_clears_the_cue_and_closes_the_notification() {
+    let (state, _) = missed_from_alice(synced(), 1, 5_000);
+
+    let (state, effects) = run(state, [Input::CallBack(CallId(1))]);
+
+    assert!(effects.contains(&Effect::Phone(PhoneCommand::Dial(ALICE.to_owned()))));
+    assert_eq!(state.unseen_missed_calls(), 0);
+    assert_eq!(closed(&effects), vec![CallId(1)]);
+}
+
+#[test]
+fn opening_the_dialer_closes_the_missed_call_notifications_and_the_next_one_counts_afresh() {
+    let (state, _) = missed_from_alice(synced(), 1, 5_000);
+
+    let (state, effects) = run(
+        state,
+        [Input::OpenDialer {
+            query: String::new(),
+            select_call: None,
+        }],
+    );
+    assert_eq!(closed(&effects), vec![CallId(1)]);
+
+    let (state, _) = run(state, [Input::CloseDialer]);
+    let (_, effects) = missed_from_alice(state, 2, 6_000);
+    assert_eq!(notices(&effects)[0].notification, CallId(2));
+    assert_eq!(notices(&effects)[0].count, 1);
+}
+
+#[test]
+fn calling_a_caller_back_any_way_closes_their_notification_and_the_next_one_counts_afresh() {
+    let (state, _) = missed_from_alice(synced(), 1, 5_000);
+
+    let (state, effects) = run(state, [Input::Dial(ALICE.to_owned())]);
+    assert_eq!(closed(&effects), vec![CallId(1)]);
+
+    let (state, _) = run(
+        state,
+        [Input::PhoneCommandFailed(PhoneCommand::Dial(
+            ALICE.to_owned(),
+        ))],
+    );
+    let (_, effects) = missed_from_alice(state, 2, 6_000);
+    assert_eq!(notices(&effects)[0].notification, CallId(2));
+    assert_eq!(notices(&effects)[0].count, 1);
+}

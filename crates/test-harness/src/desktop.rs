@@ -340,6 +340,19 @@ impl Notifications<'_> {
             })
     }
 
+    /// Waits until the app closes notification `id`.
+    ///
+    /// # Panics
+    ///
+    /// If `deadline` passes first.
+    pub fn wait_for_closed(&self, id: u32, deadline: Duration) {
+        assert!(
+            self.stand_ins.wait_for_closed(deadline, id),
+            "the app did not close notification {id} within {deadline:?}{}",
+            self.timeline.render()
+        );
+    }
+
     /// Clicks notification `id`, as Omarchy does: invokes its `default`
     /// action and closes it.
     ///

@@ -774,3 +774,109 @@ fn a_call_ringing_on_a_phone_out_of_reach_shows_no_banner() {
     assert_eq!(state.surfaces().banner, None);
     assert!(!state.ringing());
 }
+
+fn forget_lost_calls_timers(effects: &[Effect]) -> Vec<Timer> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::StartTimer {
+                timer: timer @ Timer::ForgetLostCalls(_),
+                ..
+            } => Some(*timer),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A Call lost with the Phone that the Phone doesn't list again once back
+/// had ended: a later Call from the same caller has its own timer.
+#[test]
+fn a_lost_call_that_doesnt_come_back_lends_no_timer_to_a_later_call() {
+    let (state, _) = run(live_call(), link_lost());
+    let (state, _) = run(state, [Input::ConnectPhoneDone { attempt: 1 }, present()]);
+    let (state, effects) = run(state, hands_free_up());
+    let [timer] = forget_lost_calls_timers(&effects)[..] else {
+        panic!("one timer forgets the lost Call: {effects:?}");
+    };
+    let (state, _) = run(state, [Input::TimerFired(timer)]);
+
+    let (state, _) = run(
+        state,
+        [Input::CallAdded {
+            call: CallId(7),
+            state: CallState::Active,
+            caller: caller(),
+            at: Timestamp(600_000),
+        }],
+    );
+
+    let window = state.surfaces().call_window.expect("the Call Window shows");
+    assert!(
+        matches!(
+            window.phase,
+            CallWindowPhase::Live {
+                active_since: Timestamp(600_000),
+                ..
+            }
+        ),
+        "{:?}",
+        window.phase
+    );
+}
+
+/// A timer from an earlier return of the Phone doesn't forget a Call lost
+/// since.
+#[test]
+fn an_earlier_timer_doesnt_forget_a_call_lost_since() {
+    let (state, _) = run(live_call(), link_lost());
+    let (state, _) = run(state, [Input::ConnectPhoneDone { attempt: 1 }, present()]);
+    let (state, effects) = run(state, hands_free_up());
+    let [old] = forget_lost_calls_timers(&effects)[..] else {
+        panic!("one timer forgets the lost Call: {effects:?}");
+    };
+    // The Call is back, then lost again.
+    let (state, _) = run(
+        state,
+        [
+            Input::CallAdded {
+                call: CALL,
+                state: CallState::Active,
+                caller: caller(),
+                at: Timestamp(95_000),
+            },
+            absent(),
+            hands_free_down(),
+            Input::CallEnded {
+                call: CALL,
+                at: Timestamp(99_000),
+            },
+            Input::TimerFired(old),
+            Input::ConnectPhoneDone { attempt: 2 },
+            present(),
+        ],
+    );
+    let (state, _) = run(state, hands_free_up());
+
+    let (state, _) = run(
+        state,
+        [Input::CallAdded {
+            call: CallId(8),
+            state: CallState::Active,
+            caller: caller(),
+            at: Timestamp(100_000),
+        }],
+    );
+
+    let window = state.surfaces().call_window.expect("the Call Window shows");
+    assert!(
+        matches!(
+            window.phase,
+            CallWindowPhase::Live {
+                active_since: Timestamp(2_000),
+                ..
+            }
+        ),
+        "{:?}",
+        window.phase
+    );
+}

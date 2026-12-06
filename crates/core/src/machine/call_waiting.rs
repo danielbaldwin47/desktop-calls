@@ -139,13 +139,17 @@ pub(super) fn answer_once_ringing(state: &mut State, call: CallId, effects: &mut
 }
 
 /// The Phone didn't hang up the Call being placed for End & Answer: the
-/// Waiting Call rings on, and the Banner offers it again.
-pub(super) fn placing_hang_up_failed(state: &mut State) {
+/// Waiting Call rings on, and the Banner offers it again. Whether a Call
+/// was waiting on it.
+pub(super) fn placing_hang_up_failed(state: &mut State) -> bool {
+    let mut waited = false;
     for call in &mut state.calls {
         if call.state == CallState::Waiting && call.request == Request::Answer {
             call.request = Request::None;
+            waited = true;
         }
     }
+    waited
 }
 
 fn answer_waiting(
@@ -202,9 +206,15 @@ pub(super) fn call_waiting_failed(
             {
                 known.request = Request::None;
             }
-            // The batch stopped here: the audio was never asked for.
-            state.moving_audio = None;
-            if !state.has_desktop_audio() {
+            // The batch stopped here: the audio was never asked for. A
+            // Handoff the user started before goes on.
+            if state
+                .moving_audio
+                .is_some_and(|moving| moving.answering == Some(call))
+            {
+                state.moving_audio = None;
+            }
+            if state.moving_audio.is_none() && !state.has_desktop_audio() {
                 effects.push(Effect::Phone(PhoneCommand::KeepAudioOnPhone));
             }
             match command {

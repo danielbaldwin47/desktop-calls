@@ -474,7 +474,10 @@ fn bluetooth_that_did_not_turn_on_stops_saying_so_once_it_is_on() {
             Input::FixFailed(FixFailure::BluetoothNotTurnedOn),
         ],
     ));
-    let state = run(state, [checked(DesktopCheck::Bluetooth(BluetoothPower::On))]);
+    let state = run(
+        state,
+        [checked(DesktopCheck::Bluetooth(BluetoothPower::On))],
+    );
     assert_eq!(state.surfaces().setup_problems.expect("shown").notice, None);
 }
 

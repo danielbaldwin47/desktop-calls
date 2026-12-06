@@ -202,9 +202,14 @@ pub enum ContactsOutcome {
     Synced { contacts: usize, calls: usize },
     /// The Phone refused to share them.
     Denied,
-    /// Not shared, for another reason: nobody answered the Phone, or the
-    /// sync failed.
+    /// Not synced yet, and nothing went wrong.
     NotShared,
+    /// Nobody answered the Phone's prompt before it timed out: Ask again.
+    Unanswered,
+    /// The sync failed: Try again.
+    SyncFailed,
+    /// The Desktop can't sync: its Contacts support isn't installed.
+    SupportMissing,
     /// Being read now, as after every connect: seen when the window opens
     /// on the finish page for a Phone already set up.
     Syncing,
@@ -453,7 +458,12 @@ impl State {
             ContactsState::Denied => ContactsOutcome::Denied,
             ContactsState::Syncing => ContactsOutcome::Syncing,
             ContactsState::PermissionNeeded { .. } => ContactsOutcome::Asking,
-            ContactsState::Unavailable(_) => ContactsOutcome::NotShared,
+            ContactsState::Unavailable(Unavailable::NotSynced) => ContactsOutcome::NotShared,
+            ContactsState::Unavailable(Unavailable::PromptTimedOut) => ContactsOutcome::Unanswered,
+            ContactsState::Unavailable(Unavailable::Failed) => ContactsOutcome::SyncFailed,
+            ContactsState::Unavailable(Unavailable::NoContactsService) => {
+                ContactsOutcome::SupportMissing
+            }
         }
     }
 
@@ -538,13 +548,7 @@ pub(super) fn setup_input(state: &mut State, input: Input, effects: &mut Vec<Eff
         }
         Input::RetryHandsFree => retry(state, effects),
         Input::SetupWindowFocus(focus) => focus::moved(state, focus),
-        Input::RetryContacts => {
-            if state.contacts_sync == ContactsState::Unavailable(Unavailable::PromptTimedOut)
-                && state.phone_is_here()
-            {
-                start_sync(state, effects);
-            }
-        }
+        Input::RetryContacts => retry_contacts(state, effects),
         Input::ContinueContacts => {
             if let Some(setup) = state.setup.as_mut()
                 && let Step::ContactsAway(phone) = &setup.step
@@ -563,6 +567,19 @@ pub(super) fn setup_input(state: &mut State, input: Input, effects: &mut Vec<Eff
             }
         }
         input => keybinding::keybinding_input(state, input, effects),
+    }
+}
+
+/// Ask again, after nobody answered the Phone's prompt, or Try again,
+/// after the sync failed: from the Contacts step, the finish page or the
+/// Problem. Only while the Phone is here to ask.
+pub(super) fn retry_contacts(state: &mut State, effects: &mut Vec<Effect>) {
+    let retryable = matches!(
+        state.contacts_sync,
+        ContactsState::Unavailable(Unavailable::PromptTimedOut | Unavailable::Failed)
+    );
+    if retryable && state.phone_is_here() {
+        start_sync(state, effects);
     }
 }
 

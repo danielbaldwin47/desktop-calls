@@ -604,7 +604,11 @@ fn pair_another_phone_lists_the_other_paired_phones_and_choosing_one_switches_to
 
     assert_eq!(state.phone(), Some(&pixel()));
     assert!(effects.contains(&Effect::DetachPhone));
-    assert!(!effects.iter().any(|effect| matches!(effect, Effect::PairPhone { .. })));
+    assert!(
+        !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::PairPhone { .. }))
+    );
     assert_eq!(
         setup_step(&state),
         Some(SetupStep::Connecting { phone: pixel() })

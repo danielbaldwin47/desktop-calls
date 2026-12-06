@@ -310,9 +310,7 @@ fn read_typing(state: &mut State, effects: &mut Vec<Effect>) {
     } else {
         digits
     };
-    let time = (!digits.is_empty())
-        .then(|| read_digits(&digits))
-        .flatten();
+    let time = (!digits.is_empty()).then(|| read_digits(&digits)).flatten();
     if let Some(time) = time {
         window.typing = None;
         window.set_time(field, time);

@@ -411,9 +411,12 @@ pub fn indicator_entry(entry: &IndicatorEntry, view: &IndicatorView) -> String {
         } => label(Label::MoveAudioToPhone).to_owned(),
         // Its click opens the Setup Window.
         IndicatorEntry::Problem(ProblemKind::PairingLost) => "Pairing lost: pair again…".to_owned(),
-        IndicatorEntry::Problem(
-            problem @ (ProblemKind::ContactsDenied | ProblemKind::ContactsPromptUnanswered),
-        ) => problem_heading(*problem).to_owned(),
+        IndicatorEntry::Problem(ProblemKind::ContactsPromptUnanswered) => {
+            "Contacts request unanswered: ask again".to_owned()
+        }
+        IndicatorEntry::Problem(ProblemKind::ContactsDenied) => {
+            problem_heading(ProblemKind::ContactsDenied).to_owned()
+        }
         // Its click opens the Setup Window, which puts it right.
         IndicatorEntry::Problem(problem) => format!("{}: fix…", problem_heading(*problem)),
     }

@@ -295,6 +295,54 @@ fn an_ignored_prompt_runs_the_countdown_to_zero_and_try_again_asks_again() {
     assert_eq!(field(&state, "summary"), Some(SYNCED));
 }
 
+#[test]
+fn skipped_after_an_ignored_prompt_the_finish_page_asks_again() {
+    let harness = fresh_install();
+    pair_through_the_window(&harness);
+    wait_for_prompt(&harness);
+    wait_for_step(
+        &harness,
+        "contacts-prompt-timed-out",
+        PROMPT_TIMEOUT_DEADLINE,
+    );
+    harness.keyboard().press(Key::Tab);
+    wait_for_enter_on(&harness, "Skip");
+    harness.keyboard().press(Key::Return);
+    wait_for_step(&harness, "done", DEADLINE);
+
+    // Ask again comes after Done, which keeps Enter.
+    let state = harness.wait_for_app("the finish page offers Ask again", DEADLINE, |state| {
+        field(state, "buttons").is_some_and(|buttons| buttons.ends_with("Done\nAsk again"))
+    });
+    let tabs = field(&state, "buttons")
+        .unwrap_or_default()
+        .split('\n')
+        .position(|button| button == "Ask again")
+        .unwrap_or_default();
+    for _ in 0..tabs {
+        harness.keyboard().press(Key::Tab);
+    }
+    wait_for_enter_on(&harness, "Ask again");
+    harness.keyboard().press(Key::Return);
+
+    harness.wait_for_app("the Phone asks again", PROMPT_DEADLINE, |state| {
+        field(state, "summary") == Some("Your phone is asking to share contacts. Tap Allow.")
+    });
+    assert_eq!(harness.simulated_phone().contacts_prompts().len(), 2);
+    harness.simulated_phone().answer_contacts_prompt("grant");
+    harness.wait_for_app("the finish page says what synced", SYNC_DEADLINE, |state| {
+        field(state, "summary") == Some(SYNCED)
+    });
+}
+
+/// Waits until Enter presses `button`, as the footer says.
+fn wait_for_enter_on(harness: &Harness, button: &str) -> AppState {
+    let enter = format!("Enter {button} ·");
+    harness.wait_for_app(&format!("Enter presses {button}"), DEADLINE, |state| {
+        field(state, "keys").is_some_and(|keys| keys.starts_with(&enter))
+    })
+}
+
 /// How many times the app has read its Contacts cache for the Phone, by
 /// its log: once each time it attaches to the Phone.
 fn cache_reads(harness: &Harness) -> usize {

@@ -1,6 +1,6 @@
 //! The Messages module: every sentence the user reads.
 
-use desktop_calls_core::messages::{self, Failure, Label};
+use desktop_calls_core::messages::{self, Failure, Label, ProblemKind};
 use desktop_calls_core::{
     CallId, CallPillTag, Caller, ConnectionState, ContactMatch, MissedCallNotice, NumberLabel,
     Phone, StateLine, Timestamp,
@@ -16,20 +16,38 @@ fn pixel() -> Phone {
 #[test]
 fn status_says_the_connection_state_and_names_the_phone() {
     assert_eq!(
-        messages::status(&ConnectionState::Connected, Some(&pixel()), false, false),
+        messages::status(
+            &ConnectionState::Connected,
+            Some(&pixel()),
+            false,
+            false,
+            &[]
+        ),
         "Connected to My Pixel (AA:BB:CC:DD:EE:FF)."
     );
     assert_eq!(
-        messages::status(&ConnectionState::Connecting, Some(&pixel()), false, false),
+        messages::status(
+            &ConnectionState::Connecting,
+            Some(&pixel()),
+            false,
+            false,
+            &[]
+        ),
         "Connecting to My Pixel (AA:BB:CC:DD:EE:FF)."
     );
     assert_eq!(
-        messages::status(&ConnectionState::Disconnected, Some(&pixel()), false, false),
+        messages::status(
+            &ConnectionState::Disconnected,
+            Some(&pixel()),
+            false,
+            false,
+            &[]
+        ),
         "My Pixel (AA:BB:CC:DD:EE:FF) is out of range or has Bluetooth off."
     );
     assert_eq!(
-        messages::status(&ConnectionState::NotSetUp, None, false, false),
-        "No phone is set up yet."
+        messages::status(&ConnectionState::NotSetUp, None, false, false, &[]),
+        "No phone is set up yet.\n  desktop-calls connect"
     );
 }
 
@@ -43,7 +61,8 @@ fn status_with_contact_lost_says_so_in_the_call_windows_words() {
                 &ConnectionState::Disconnected,
                 Some(&pixel()),
                 hands_free_lost,
-                true
+                true,
+                &[]
             ),
             "Connection to My Pixel (AA:BB:CC:DD:EE:FF) lost: the call is on your phone."
         );
@@ -51,12 +70,24 @@ fn status_with_contact_lost_says_so_in_the_call_windows_words() {
     // Hands-free back while the lost Call is awaited, or the pairing gone:
     // the connection state says more.
     assert_eq!(
-        messages::status(&ConnectionState::Connected, Some(&pixel()), false, true),
+        messages::status(
+            &ConnectionState::Connected,
+            Some(&pixel()),
+            false,
+            true,
+            &[]
+        ),
         "Connected to My Pixel (AA:BB:CC:DD:EE:FF)."
     );
     assert_eq!(
-        messages::status(&ConnectionState::PairingLost, Some(&pixel()), false, true),
-        "My Pixel (AA:BB:CC:DD:EE:FF) forgot this computer. Pair it again."
+        messages::status(
+            &ConnectionState::PairingLost,
+            Some(&pixel()),
+            false,
+            true,
+            &[]
+        ),
+        "My Pixel (AA:BB:CC:DD:EE:FF) forgot this computer. Pair it again.\n  desktop-calls connect"
     );
 }
 
@@ -359,5 +390,127 @@ fn the_tone_entry_asks_for_digits_without_mentioning_paste() {
     assert_eq!(
         messages::label(Label::KeypadPlaceholder),
         "Type digits to send tones"
+    );
+}
+
+/// `desktop-calls status` with Problems: each one's heading, sentence and
+/// command; ahead of the connection line when one keeps the Phone away,
+/// which then isn't blamed on the Phone (#445).
+#[test]
+fn status_puts_a_problem_that_keeps_the_phone_away_first_and_doesnt_blame_the_phone() {
+    assert_eq!(
+        messages::status(
+            &ConnectionState::Disconnected,
+            Some(&pixel()),
+            false,
+            false,
+            &[ProblemKind::BluetoothBlocked]
+        ),
+        "Bluetooth is blocked. Turn airplane mode off, or run this command in a terminal.\n  rfkill unblock bluetooth\nMy Pixel (AA:BB:CC:DD:EE:FF) can't connect until that's put right."
+    );
+    // Still trying, as the app does while Bluetooth is off: not "Connecting".
+    assert_eq!(
+        messages::status(
+            &ConnectionState::Connecting,
+            Some(&pixel()),
+            false,
+            false,
+            &[ProblemKind::BluetoothOff]
+        ),
+        "Bluetooth is off. Your phone can't connect.\nMy Pixel (AA:BB:CC:DD:EE:FF) can't connect until that's put right."
+    );
+}
+
+#[test]
+fn status_puts_a_problem_that_doesnt_keep_the_phone_away_after_the_connection_line() {
+    assert_eq!(
+        messages::status(
+            &ConnectionState::Connected,
+            Some(&pixel()),
+            false,
+            false,
+            &[ProblemKind::ContactsSupportMissing]
+        ),
+        "Connected to My Pixel (AA:BB:CC:DD:EE:FF).\nContacts support not installed. Needed for names and call history. To install it, run this command in a terminal.\n  sudo pacman -S --needed bluez-obex"
+    );
+}
+
+#[test]
+fn status_names_desktop_calls_connect_when_no_phone_is_set_up_or_the_pairing_is_lost() {
+    assert_eq!(
+        messages::status(&ConnectionState::NotSetUp, None, false, false, &[]),
+        "No phone is set up yet.\n  desktop-calls connect"
+    );
+    // The connection line says what the Problem would: once.
+    assert_eq!(
+        messages::status(
+            &ConnectionState::PairingLost,
+            Some(&pixel()),
+            false,
+            false,
+            &[ProblemKind::PairingLost]
+        ),
+        "My Pixel (AA:BB:CC:DD:EE:FF) forgot this computer. Pair it again.\n  desktop-calls connect"
+    );
+}
+
+#[test]
+fn problems_come_back_from_the_kinds_the_control_interface_carries() {
+    for kind in ProblemKind::ALL {
+        assert_eq!(ProblemKind::parse(kind.as_str()), Some(kind));
+    }
+    assert_eq!(ProblemKind::parse("no-such-problem"), None);
+}
+
+#[test]
+fn calls_on_when_already_on_says_so() {
+    assert_eq!(messages::calls_already_on(), "Calls are already on.");
+}
+
+/// What a D-Bus error from calling the service means: the names are
+/// `dbus-protocol.h`'s, and a failed start on dbus-broker, the user's
+/// session bus, is `ServiceUnknown` or `NameHasNoOwner` with "Could not
+/// activate remote peer" (its `src/bus/driver.c`) (#445).
+#[test]
+fn a_bus_error_says_whether_the_service_isnt_running_or_couldnt_start() {
+    let of = |name: &str, message: &str| {
+        Failure::of_bus_error(&format!("org.freedesktop.DBus.Error.{name}"), message)
+    };
+    for name in ["ServiceUnknown", "NameHasNoOwner"] {
+        assert_eq!(
+            of(name, "The name is not activatable"),
+            Failure::ServiceNotRunning
+        );
+        assert_eq!(
+            of(
+                name,
+                "Could not activate remote peer 'io.github.danielbaldwin47.DesktopCalls': unit failed"
+            ),
+            Failure::ServiceFailedToStart
+        );
+    }
+    for name in [
+        "Spawn.ChildExited",
+        "Spawn.ExecFailed",
+        "NoReply",
+        "Timeout",
+        "TimedOut",
+    ] {
+        assert_eq!(of(name, ""), Failure::ServiceFailedToStart, "{name}");
+    }
+    assert_eq!(of("AccessDenied", ""), Failure::UnexpectedReply);
+    assert_eq!(
+        Failure::of_bus_error("com.example.Error.Other", ""),
+        Failure::UnexpectedReply
+    );
+}
+
+#[test]
+fn a_service_that_isnt_running_is_started_by_systemd() {
+    assert_eq!(
+        messages::failure(Failure::ServiceNotRunning).next_action,
+        Some(messages::NextAction::Command(
+            "systemctl --user start desktop-calls"
+        ))
     );
 }

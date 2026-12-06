@@ -305,3 +305,46 @@ fn a_call_hung_up_before_the_phone_reported_it_shows_if_the_phone_wont_hang_it_u
     let (_, effects) = run(state, [Input::HangUp(CALL)]);
     assert!(effects.contains(&Effect::Phone(PhoneCommand::HangUp(CALL))));
 }
+
+/// A Hang up the Phone refuses after its Call has gone says nothing on the
+/// next Call's window (review of #447).
+#[test]
+fn a_refusal_for_a_call_already_gone_doesnt_show_on_the_next_call() {
+    let (state, _) = run(
+        live(),
+        [
+            Input::HangUp(CALL),
+            Input::CallEnded {
+                call: CALL,
+                at: Timestamp(3_000),
+            },
+            Input::PhoneCommandFailed(PhoneCommand::HangUp(CALL)),
+            Input::TimerFired(Timer::CloseCallWindow(CALL)),
+        ],
+    );
+
+    let (state, _) = run(state, [Input::Dial("07700 900456".to_owned())]);
+
+    assert_eq!(window(&state).notice, None);
+}
+
+/// A refusal on the Call Window goes when the last Call ends.
+#[test]
+fn a_refusal_goes_with_the_last_call() {
+    let (state, _) = run(
+        live(),
+        [
+            Input::SetMuted(true),
+            Input::PhoneCommandFailed(PhoneCommand::SetMicrophoneVolume(0)),
+            Input::CallEnded {
+                call: CALL,
+                at: Timestamp(3_000),
+            },
+            Input::TimerFired(Timer::CloseCallWindow(CALL)),
+        ],
+    );
+
+    let (state, _) = run(state, [Input::Dial("07700 900456".to_owned())]);
+
+    assert_eq!(window(&state).notice, None);
+}

@@ -551,3 +551,20 @@ fn scenario_9_a_withheld_number_rings_then_is_missed_and_cant_be_called_back() {
         !recorded.iter().any(|call| call.member == "Dial")
     });
 }
+
+/// Opening the Dialer shows the Missed Calls, so their notification closes
+/// (#441).
+#[test]
+fn opening_the_dialer_closes_the_missed_call_notification() {
+    let harness = synced();
+    let (path, _) = ring(&harness, ALICE);
+    call_history(&harness, &[missed(Some(ALICE), "20261105T100000")]);
+    rings_out(&harness, &path);
+    let notification = wait_for_notification(&harness, "Missed call from Alice");
+
+    harness.open_dialer("", 0);
+
+    harness
+        .notifications()
+        .wait_for_closed(notification.id, DEADLINE);
+}

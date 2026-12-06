@@ -3,7 +3,7 @@
 
 use super::audio::{activated, ask_once_more, audio_not_moved_to_phone};
 use super::call_waiting::{call_waiting_failed, placing_hang_up_failed};
-use super::dialling::{dial_failed, refresh_dialer};
+use super::dialling::{dial_failed, hung_up_dial_over, refresh_dialer};
 use super::input::{Effect, Input, PhoneCommand, Timer};
 use super::presence::{
     hands_free_back, hands_free_connect_done, hands_free_connect_failed, pairing_found,
@@ -286,10 +286,22 @@ pub(super) fn command_failed(state: &mut State, command: &PhoneCommand, effects:
             if state.unwanted == Some(call) {
                 state.unwanted = None;
             }
-            placing_hang_up_failed(state);
-            if declined {
+            let still_there = state.calls.iter().any(|known| known.id == call);
+            if placing_hang_up_failed(state) {
+                // Hung up for End & Answer: that is what didn't happen.
+                show_refusal(
+                    state,
+                    Refused {
+                        failure: Failure::EndAndAnswerFailed,
+                        ringing: None,
+                        until_calls_change: true,
+                    },
+                    effects,
+                );
+            } else if declined {
                 refused(state, Failure::DeclineFailed, Some(call), effects);
-            } else {
+            } else if still_there {
+                // Gone already, it has nothing left to say.
                 refused(state, Failure::HangUpFailed, None, effects);
             }
         }
@@ -298,7 +310,10 @@ pub(super) fn command_failed(state: &mut State, command: &PhoneCommand, effects:
         PhoneCommand::ConnectHandsFree => hands_free_connect_failed(state, effects),
         // Without these the Phone never dialled.
         PhoneCommand::AllowAudioOnDesktop | PhoneCommand::Dial(_) => {
-            dial_failed(state, Failure::DialFailed, effects);
+            // The Phone dials in order: a dial the user hung up comes first.
+            if !hung_up_dial_over(state, effects) {
+                dial_failed(state, Failure::DialFailed, effects);
+            }
         }
         // The shell has logged it; the next Call end or connect tries again.
         // The Phone is there all the same, so it shows as connected.
@@ -308,7 +323,10 @@ pub(super) fn command_failed(state: &mut State, command: &PhoneCommand, effects:
                 state.connection = ConnectionState::Connected;
             }
         }
-        PhoneCommand::SendTones(_) => refused(state, Failure::TonesNotSent, None, effects),
+        PhoneCommand::SendTones(_) if !state.calls.is_empty() => {
+            refused(state, Failure::TonesNotSent, None, effects);
+        }
+        PhoneCommand::SendTones(_) => {}
         PhoneCommand::HoldAndAnswer(_)
         | PhoneCommand::EndAndAnswer(_)
         | PhoneCommand::AnswerBesideHeld(_)

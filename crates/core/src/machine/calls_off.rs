@@ -83,8 +83,8 @@ pub(super) enum CallsOff {
     /// Turning on: the Desktop is unblocking the Phone with `address`, and
     /// connects it once that is done. If BlueZ won't, calls stay off as
     /// they were: until `until`, or until turned on. With `exception`, only
-    /// for a Call placed while calls are off: once unblocked, a turn-off
-    /// waits for it to end.
+    /// for a Call placed while calls are off, or with a turn-off asked for
+    /// meanwhile: once unblocked, a turn-off waits for any Call to end.
     TurningOn {
         address: String,
         until: Option<Deadline>,
@@ -242,8 +242,11 @@ impl State {
     /// Whether a Call keeps calls on for now: one rings, is live, held,
     /// waiting or being placed, or the Desktop lost contact with it and it
     /// carries on on the Phone. A turn-off meanwhile waits for it to end.
-    fn call_keeps_calls_on(&self) -> bool {
-        !self.calls.is_empty() || self.dialling.is_some() || self.connection_lost.is_some()
+    pub(super) fn call_keeps_calls_on(&self) -> bool {
+        !self.calls.is_empty()
+            || self.dialling.is_some()
+            || self.hung_up_dialling.is_some()
+            || self.connection_lost.is_some()
     }
 
     /// Why calls can't be turned off now, until `until`, if they can't.
@@ -526,8 +529,9 @@ pub(super) fn read_clock_at(until: Option<Deadline>, effects: &mut Vec<Effect>) 
 /// Hours: until `until` or until the user turns them on. The record is
 /// kept first, then the Phone is blocked, which drops it. During a Call it
 /// waits for the last Call to end. While calls are being turned on it
-/// waits too: the unblock is already on its way. Turned off again while
-/// off or waiting, calls go off until the new choice.
+/// waits too, for the unblock already on its way: then, with no Call, calls
+/// go off at once. Turned off again while off or waiting, calls go off
+/// until the new choice.
 pub(super) fn turn_off(
     state: &mut State,
     until: Option<Deadline>,
@@ -539,6 +543,11 @@ pub(super) fn turn_off(
     }
     match &mut state.calls_off {
         CallsOff::Off {
+            address,
+            until: old,
+            quiet_hours: old_quiet,
+        }
+        | CallsOff::Reblocking {
             address,
             until: old,
             quiet_hours: old_quiet,
@@ -579,8 +588,26 @@ pub(super) fn turn_off(
             }
             return;
         }
+        CallsOff::TurningOn {
+            address,
+            until: old,
+            quiet_hours: old_quiet,
+            exception,
+        } => {
+            // As for a Call placed while calls are off: once unblocked, the
+            // turn-off waits for any Call, and Keep calls on drops it.
+            (*old, *old_quiet, *exception) = (until, quiet_hours, true);
+            effects.push(Effect::KeepCallsOff(Some(CallsOffRecord::Pending {
+                address: address.clone(),
+                until,
+                quiet_hours,
+                exception: true,
+            })));
+            state.kept_on_until = None;
+            read_clock_at(until, effects);
+            return;
+        }
         CallsOff::On => {}
-        CallsOff::Reblocking { .. } | CallsOff::TurningOn { .. } => return,
     }
     let Some(phone) = &state.phone else {
         return;

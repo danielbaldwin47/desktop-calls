@@ -480,3 +480,41 @@ fn an_hour_asked_for_by_the_command_line_or_just_after_a_clock_tick_is_still_for
         assert_eq!(text.summary, "Calls off for 1 hour (until 21:30)");
     }
 }
+
+/// A turn-off asked for while calls are turning on says calls are off: they
+/// go off once the Phone is unblocked (#441).
+#[test]
+fn turning_calls_off_while_they_turn_on_says_they_are_off() {
+    let (state, _) = run(off(None), [Input::TurnCallsOn]);
+
+    let (_, effects) = run(
+        state,
+        [Input::TurnCallsOff {
+            until: Some(in_an_hour()),
+        }],
+    );
+
+    assert_eq!(
+        said(&effects).1,
+        CallsTurned::Off {
+            until: Some(in_an_hour()),
+            for_an_hour: true
+        }
+    );
+}
+
+/// While a Call placed with calls off is being placed, they are off
+/// already: a new end for them confirms nothing, as before.
+#[test]
+fn a_new_end_while_a_call_placed_with_calls_off_starts_confirms_nothing() {
+    let (state, _) = run(off(None), [Input::Dial("07700 900123".to_owned())]);
+
+    let (_, effects) = run(
+        state,
+        [Input::TurnCallsOff {
+            until: Some(in_an_hour()),
+        }],
+    );
+
+    assert_eq!(notices(&effects), Vec::<&CallsTurnedNotice>::new());
+}

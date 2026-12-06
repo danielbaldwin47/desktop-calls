@@ -403,6 +403,9 @@ impl Shell {
                 Effect::NotifyMissedCall(notice) => {
                     announcements.push(Announcement::MissedCall(notice));
                 }
+                Effect::CloseMissedCallNotification(notification) => {
+                    self.notifier.close(notification);
+                }
                 Effect::NotifyCallsTurned(notice) => {
                     announcements.push(Announcement::CallsTurned(notice));
                 }

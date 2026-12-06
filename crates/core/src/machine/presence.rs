@@ -5,7 +5,10 @@
 
 use super::audio::end_handoff_to_phone;
 use super::input::{ConnectFailure, Effect, Input, PhoneCommand, Timer};
-use super::{CONNECTION_LOST_MS, ConnectionLost, LOST_CALL_BACK_MS, RECONNECT_WAITS_MS, State};
+use super::{
+    CONNECTION_LOST_MS, ConnectionLost, FORGET_EARLIER_RUN_MS, LOST_CALL_BACK_MS,
+    RECONNECT_WAITS_MS, State,
+};
 use crate::call::{CallId, Request, Transport};
 use crate::connection::ConnectionState;
 use crate::earlier_run::EarlierCall;
@@ -332,6 +335,8 @@ pub(super) fn lost_track(state: &mut State, call: CallId) {
     };
     let lost = state.calls.remove(index);
     if let Some(active_since) = lost.active_since {
+        // A timer from before this loss doesn't forget it.
+        state.lost_calls += 1;
         state.earlier_calls.push(EarlierCall {
             caller: lost.caller,
             direction: lost.direction,
@@ -391,8 +396,17 @@ pub(super) fn hang_up_undelivered(state: &mut State, call: CallId, effects: &mut
 
 /// Hands-free is up again with the Call that lost the connection still to
 /// come back, if it is still live: if the Phone doesn't report it soon, it
-/// ended while the Phone was away.
+/// ended while the Phone was away. Calls lost with the Phone that it
+/// doesn't list again within as long as an earlier run's Calls may take
+/// had ended: they lend no timer to a later Call from the same caller.
 pub(super) fn wait_for_lost_call(state: &mut State, effects: &mut Vec<Effect>) {
+    if !state.earlier_calls.is_empty() {
+        state.lost_calls += 1;
+        effects.push(Effect::StartTimer {
+            timer: Timer::ForgetLostCalls(state.lost_calls),
+            after_ms: FORGET_EARLIER_RUN_MS,
+        });
+    }
     let Some(lost) = &state.connection_lost else {
         return;
     };

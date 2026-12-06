@@ -46,7 +46,7 @@ pub use calls_turned::{CallsTurned, CallsTurnedNotice};
 use collapse::{CallWindowForm, follow_call_window, form_input};
 use desktop::DesktopChecks;
 pub use desktop::{BluetoothPower, DesktopCheck, DesktopFix, FixFailure, SetupProblemsView};
-use dialling::{cancel_dial, dial, dial_failed, dialer_input, refusal_failure};
+use dialling::{cancel_dial, dial, dial_refused, dialer_input};
 pub use input::{
     ConnectFailure, DialProgress, Effect, Input, PairingFailure, PhoneCommand, PhoneRefusal, Timer,
 };
@@ -190,6 +190,11 @@ struct Dialling {
     cancelled: bool,
     /// Placed while calls were off: the Phone is dialled once it connects.
     waiting_for_phone: bool,
+    /// Placed while a dial the user hung up is still to go: the Phone is
+    /// dialled once that is over.
+    waiting_for_hang_up: bool,
+    /// The notification this Calls back; placed, it clears the Missed Call cue.
+    call_back: Option<CallId>,
 }
 
 /// A dial attempt the user hung up before the Phone reported its Call: the
@@ -306,6 +311,9 @@ pub struct State {
     codec: Option<Codec>,
     ended: Option<EndedCall>,
     dialling: Option<Dialling>,
+    /// A dial the user hung up, and dialled again, before the Phone
+    /// reported its Call: hung up as soon as it appears.
+    hung_up_dialling: Option<Dialling>,
     notice: Option<Notice>,
     hung_up_dial: Option<HungUpDial>,
     /// The Call of a dial the user hung up first: never shown, and hung up
@@ -323,8 +331,12 @@ pub struct State {
     /// on the Desktop, the microphone shows as muted, from this gain: hands-free
     /// may have gone before the Desktop could give it back.
     silenced: Option<u8>,
-    /// The earlier run's Calls that haven't shown again yet.
+    /// The earlier run's Calls, and Calls lost with the Phone, that haven't
+    /// shown again yet.
     earlier_calls: Vec<EarlierCall>,
+    /// How many times a Call was lost with the Phone, or the Phone came
+    /// back with one lost, so only the latest timer forgets them.
+    lost_calls: u32,
     moving_audio: Option<MovingAudio>,
     moving_to_phone: Option<MovingToPhone>,
     restore_audio: Option<AudioToRestore>,
@@ -572,7 +584,7 @@ impl State {
         if !self.calls_on() && self.phone.is_some() {
             // While calls are off a Call is an exception that connects the
             // Phone for it; while they are turning on, the Phone is coming.
-            return if !self.calls.is_empty() || self.dialling.is_some() {
+            return if self.call_in_progress() {
                 Some(Failure::CallInProgress)
             } else if self.calls_off() {
                 None
@@ -585,9 +597,7 @@ impl State {
             ConnectionState::Connecting => Some(Failure::PhoneConnecting),
             ConnectionState::Disconnected => Some(self.disconnected_refusal()),
             ConnectionState::PairingLost => Some(Failure::PhonePairingLost),
-            ConnectionState::Connected if !self.calls.is_empty() || self.dialling.is_some() => {
-                Some(Failure::CallInProgress)
-            }
+            ConnectionState::Connected if self.call_in_progress() => Some(Failure::CallInProgress),
             ConnectionState::Connected => None,
         }
     }
@@ -755,6 +765,7 @@ impl State {
 #[must_use]
 pub fn step(state: State, input: Input) -> (State, Vec<Effect>) {
     let (was_ringing, unseen) = (state.ringing(), state.missed.unseen.count);
+    let shown = missed_calls::shown(&state);
     let (mut state, mut effects) = decide(state, input);
     // Focus goes with the surface that had it.
     let surfaces = state.surfaces();
@@ -780,10 +791,12 @@ pub fn step(state: State, input: Input) -> (State, Vec<Effect>) {
     desktop::follow(&mut state);
     follow_call_window(&mut state, surfaces.call_window.as_ref(), &mut effects);
     dialling::place_once_connected(&mut state, &mut effects);
+    dialling::place_once_hung_up(&mut state, &mut effects);
     calls_off::apply_pending(&mut state, &mut effects);
     quiet_hours::apply(&mut state, &mut effects);
     calls_off::hold_back_connects(&state, &mut effects);
     keep_cue(unseen, &state, &mut effects);
+    missed_calls::close_dealt_with(&shown, &state, &mut effects);
     (state, effects)
 }
 
@@ -859,12 +872,12 @@ fn decide(mut state: State, input: Input) -> (State, Vec<Effect>) {
         Input::HoldAndAnswer => hold_and_answer(&mut state, &mut effects),
         Input::EndAndAnswer => end_and_answer(&mut state, &mut effects),
         Input::Swap => swap(&mut state, &mut effects),
-        Input::Dial(text) => dial(&mut state, &text, &mut effects),
+        Input::Dial(text) => {
+            dial(&mut state, &text, &mut effects);
+        }
         Input::CancelDial => cancel_dial(&mut state, &mut effects),
         Input::MoveAudio(location) => move_audio(&mut state, location, &mut effects),
-        Input::DialFailed(refusal) => {
-            dial_failed(&mut state, refusal_failure(refusal), &mut effects);
-        }
+        Input::DialFailed(refusal) => dial_refused(&mut state, refusal, &mut effects),
         Input::TimerFired(timer) => timer_fired(&mut state, timer, &mut effects),
         Input::Activate => activate(&mut state),
         Input::KeybindingRead(config) => {

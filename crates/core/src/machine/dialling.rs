@@ -1,7 +1,7 @@
 //! Placing a Call from the Desktop, and the Dialer.
 
 use super::input::{DialProgress, Effect, Input, PhoneCommand, PhoneRefusal, Timer};
-use super::missed_calls::{missed_first, seen_in_dialer};
+use super::missed_calls::{called, missed_first, seen_in_dialer};
 use super::{
     CALL_ENDED_MS, DIAL_TIMEOUT_MS, Dialer, Dialling, Focus, HungUpDial, NOTICE_MS, Notice,
     PHONE_FOR_DIAL_MS, State,
@@ -15,46 +15,143 @@ use crate::messages::Failure;
 /// dialled or placed now. A Call placed here has its audio on the Desktop,
 /// so the Phone may bring the audio here before it dials. While calls are
 /// off it is an exception for this one Call: the Phone is unblocked and
-/// connected, and the Call placed once it is (ticket #206).
-pub(super) fn dial(state: &mut State, text: &str, effects: &mut Vec<Effect>) {
+/// connected, and the Call placed once it is (ticket #206). Whether the
+/// Call goes ahead: the Phone reports it placed later, or not.
+///
+/// A dial the user hung up before the Phone reported its Call doesn't stand
+/// in the way: this one waits for that Call to be hung up, or for the Phone
+/// to say it placed none, then goes to the Phone.
+pub(super) fn dial(state: &mut State, text: &str, effects: &mut Vec<Effect>) -> bool {
     state.dial_attempts += 1;
     let attempt = state.dial_attempts;
     let Some(number) = matching::dialable(text) else {
         let caller = Caller::Number(text.trim().to_owned());
         refuse(state, Failure::Undialable, attempt, caller, effects);
-        return;
+        return false;
     };
     if let Some(failure) = state.dial_refusal() {
         refuse(state, failure, attempt, Caller::Number(number), effects);
-        return;
+        return false;
     }
     // The Call is starting, so the Dialer's work is done.
     state.dialer = None;
     state.ended = None;
     state.notice = None;
+    state.refused = None;
     state.hung_up_dial = None;
+    if let Some(hung_up) = state.dialling.take().filter(|dialling| dialling.cancelled) {
+        state.hung_up_dialling = Some(hung_up);
+    }
     let waiting_for_phone = state.calls_off();
+    let waiting_for_hang_up = !waiting_for_phone && state.hang_up_under_way();
     state.dialling = Some(Dialling {
         number: number.clone(),
         attempt,
         cancelled: false,
         waiting_for_phone,
+        waiting_for_hang_up,
+        call_back: None,
     });
     effects.push(Effect::DialProgress(DialProgress::Asked(attempt)));
     if waiting_for_phone {
         super::calls_off::except_for_call(state, effects);
+    } else if waiting_for_hang_up {
+        // It waits only so long: as long as a dial may take.
+        effects.push(Effect::StartTimer {
+            timer: Timer::PhoneForDial(attempt),
+            after_ms: DIAL_TIMEOUT_MS,
+        });
     } else {
-        ask_phone_to_dial(number, attempt, effects);
+        ask_phone_to_dial(number, effects);
+        start_dial_timer(attempt, effects);
     }
+    true
 }
 
-fn ask_phone_to_dial(number: String, attempt: u32, effects: &mut Vec<Effect>) {
+fn ask_phone_to_dial(number: String, effects: &mut Vec<Effect>) {
     effects.push(Effect::Phone(PhoneCommand::AllowAudioOnDesktop));
     effects.push(Effect::Phone(PhoneCommand::Dial(number)));
+}
+
+fn start_dial_timer(attempt: u32, effects: &mut Vec<Effect>) {
     effects.push(Effect::StartTimer {
         timer: Timer::DialTimedOut(attempt),
         after_ms: DIAL_TIMEOUT_MS,
     });
+}
+
+impl State {
+    /// Whether a dial the user hung up is still to go: the Phone hasn't
+    /// reported its Call yet, or is hanging it up.
+    fn hang_up_under_way(&self) -> bool {
+        self.hung_up_dialling.is_some()
+            || self
+                .unwanted
+                .is_some_and(|unwanted| self.calls.iter().any(|call| call.id == unwanted))
+    }
+
+    /// Whether the Phone has a Call other than one the user hung up before
+    /// it was reported.
+    fn wanted_call(&self) -> bool {
+        self.calls.iter().any(|call| self.unwanted != Some(call.id))
+    }
+
+    /// Whether a Call the user knows of is under way, or being placed: a
+    /// dial they hung up, and its Call, don't count.
+    pub(super) fn call_in_progress(&self) -> bool {
+        self.wanted_call()
+            || self
+                .dialling
+                .as_ref()
+                .is_some_and(|dialling| !dialling.cancelled)
+    }
+}
+
+/// After every input: a dial waiting for one the user hung up goes to the
+/// Phone once that one is gone; if a Call the user can see is there
+/// instead, it isn't placed.
+pub(super) fn place_once_hung_up(state: &mut State, effects: &mut Vec<Effect>) {
+    if !state
+        .dialling
+        .as_ref()
+        .is_some_and(|dialling| dialling.waiting_for_hang_up)
+    {
+        return;
+    }
+    if state.wanted_call() {
+        dial_failed(state, Failure::CallInProgress, effects);
+        return;
+    }
+    if state.hang_up_under_way() {
+        return;
+    }
+    if let Some(dialling) = state.dialling.as_mut() {
+        dialling.waiting_for_hang_up = false;
+        let (number, attempt) = (dialling.number.clone(), dialling.attempt);
+        ask_phone_to_dial(number, effects);
+        start_dial_timer(attempt, effects);
+    }
+}
+
+/// The Phone placed no Call for the dial the user hung up, or never
+/// reported one in time: nothing is left to hang up. Whether there was one.
+/// The Phone refused a Dial: the hung-up dial's, if one is still under way
+/// (it carries out commands in order), else the one the user is placing.
+pub(super) fn dial_refused(state: &mut State, refusal: PhoneRefusal, effects: &mut Vec<Effect>) {
+    if !hung_up_dial_over(state, effects) {
+        dial_failed(state, refusal_failure(refusal), effects);
+    }
+}
+
+pub(super) fn hung_up_dial_over(state: &mut State, effects: &mut Vec<Effect>) -> bool {
+    let Some(hung_up) = state.hung_up_dialling.take() else {
+        return false;
+    };
+    effects.push(Effect::DialProgress(DialProgress::NotPlaced(
+        hung_up.attempt,
+        Failure::DialFailed,
+    )));
+    true
 }
 
 /// The Phone, unblocked for a Call placed while calls were off, is being
@@ -86,37 +183,57 @@ pub(super) fn place_once_connected(state: &mut State, effects: &mut Vec<Effect>)
         return;
     };
     dialling.waiting_for_phone = false;
-    ask_phone_to_dial(dialling.number.clone(), dialling.attempt, effects);
+    let attempt = dialling.attempt;
+    ask_phone_to_dial(dialling.number.clone(), effects);
+    start_dial_timer(attempt, effects);
 }
 
 /// The Phone hasn't connected in time for the Call of dial attempt
 /// `attempt`, placed while calls were off: it isn't placed, as for a Phone
-/// out of range.
+/// out of range. Nor is one still waiting for a dial the user hung up.
 pub(super) fn phone_not_back(state: &mut State, attempt: u32, effects: &mut Vec<Effect>) {
-    if state
+    let Some(dialling) = state
         .dialling
         .as_ref()
-        .is_some_and(|dialling| dialling.waiting_for_phone && dialling.attempt == attempt)
-    {
+        .filter(|dialling| dialling.attempt == attempt)
+    else {
+        return;
+    };
+    if dialling.waiting_for_phone {
         dial_failed(state, Failure::PhoneOutOfRange, effects);
+    } else if dialling.waiting_for_hang_up {
+        dial_failed(state, Failure::DialFailed, effects);
     }
 }
 
 /// The first outgoing Call after a dial is the one dialled: it takes the
 /// dialled number if the Phone withholds it, and is hung up at once if the
-/// user hung up first.
+/// user hung up first. A dial the user hung up comes first: the Phone
+/// carries out its dials in order.
 pub(super) fn adopt_dialled(state: &mut State, call: &mut Call, effects: &mut Vec<Effect>) {
-    if state
+    let dialling = if state.hung_up_dialling.is_some() {
+        state.hung_up_dialling.take()
+    } else if state
         .dialling
         .as_ref()
-        .is_none_or(|dialling| dialling.waiting_for_phone)
+        .is_some_and(|dialling| !dialling.waiting_for_phone && !dialling.waiting_for_hang_up)
     {
-        return;
-    }
-    let Some(dialling) = state.dialling.take() else {
+        state.dialling.take()
+    } else {
+        None
+    };
+    let Some(dialling) = dialling else {
         return;
     };
     effects.push(Effect::DialProgress(DialProgress::Placed(dialling.attempt)));
+    if !dialling.cancelled {
+        // Placed: the user has dealt with the caller's Missed Calls.
+        called(
+            state,
+            &Caller::Number(dialling.number.clone()),
+            dialling.call_back.is_some(),
+        );
+    }
     if call.caller == Caller::Withheld {
         call.caller = Caller::Number(dialling.number);
     }
@@ -141,7 +258,7 @@ pub(super) fn cancel_dial(state: &mut State, effects: &mut Vec<Effect>) {
     dialling.cancelled = true;
     let attempt = dialling.attempt;
     let caller = Caller::Number(dialling.number.clone());
-    if dialling.waiting_for_phone {
+    if dialling.waiting_for_phone || dialling.waiting_for_hang_up {
         state.dialling = None;
         effects.push(Effect::DialProgress(DialProgress::NotPlaced(
             attempt,
@@ -190,8 +307,8 @@ pub(super) fn dial_failed(state: &mut State, failure: Failure, effects: &mut Vec
         let caller = Caller::Number(dialling.number);
         notify(state, failure, dialling.attempt, Some(caller), effects);
     }
-    // A Call that waited for the Phone never asked it for the audio.
-    if !dialling.waiting_for_phone && !state.has_desktop_audio() {
+    // A Call that waited never asked the Phone for the audio.
+    if !dialling.waiting_for_phone && !dialling.waiting_for_hang_up && !state.has_desktop_audio() {
         effects.push(Effect::Phone(PhoneCommand::KeepAudioOnPhone));
     }
 }

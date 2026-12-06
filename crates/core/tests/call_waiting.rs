@@ -4,8 +4,8 @@
 
 use desktop_calls_core::{
     AudioLocation, CallId, CallState, CallWindowPhase, Caller, Codec, Effect, Input, Phone,
-    PhoneCommand, RingingCaller, State, Timestamp, Transport, WaitingOptions, messages::Failure,
-    step,
+    PhoneCommand, RingingCaller, State, Timer, Timestamp, Transport, WaitingOptions,
+    messages::Failure, step,
 };
 
 const ADDRESS: &str = "AA:BB:CC:DD:EE:FF";
@@ -777,6 +777,53 @@ fn a_waiting_call_answered_that_ends_unconnected_leaves_the_users_own_move_audio
     assert_eq!(audio_moving(&state), Some(AudioLocation::Desktop));
     assert!(
         !effects.contains(&Effect::Phone(PhoneCommand::KeepAudioOnPhone)),
+        "{effects:?}"
+    );
+}
+
+/// A "Move here" under way when a refused Hold & Answer comes back is
+/// still under way: if the audio doesn't come, the user is told.
+#[test]
+fn a_refused_hold_and_answer_leaves_a_handoff_already_under_way() {
+    let (state, _) = run(on_a_call(), [Input::TransportChanged(Transport::Idle)]);
+    let (state, effects) = run(state, [Input::MoveAudio(AudioLocation::Desktop)]);
+    let handoff = effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::StartTimer {
+                timer: timer @ Timer::HandoffTimedOut(_),
+                ..
+            } => Some(*timer),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("a Handoff starts: {effects:?}"));
+    let (state, _) = run(
+        state,
+        [
+            Input::CallAdded {
+                call: SECOND,
+                state: CallState::Waiting,
+                caller: alice(),
+                at: Timestamp(3_000),
+            },
+            Input::HoldAndAnswer,
+        ],
+    );
+
+    let (state, effects) = run(
+        state,
+        [Input::PhoneCommandFailed(PhoneCommand::HoldAndAnswer(
+            SECOND,
+        ))],
+    );
+    assert!(
+        !effects.contains(&Effect::Phone(PhoneCommand::KeepAudioOnPhone)),
+        "{effects:?}"
+    );
+
+    let (_, effects) = run(state, [Input::TimerFired(handoff)]);
+    assert!(
+        effects.contains(&Effect::ReportError(Failure::AudioNotMoved)),
         "{effects:?}"
     );
 }

@@ -54,6 +54,17 @@ impl State {
                 until: *until,
                 for_an_hour: self.is_for_an_hour(*until),
             }),
+            // Asked for while calls were turning on, with no Call, it is off
+            // once the Phone is unblocked, which is a moment away. With a
+            // Call placed while calls were off it was off already.
+            CallsOff::TurningOn {
+                until,
+                exception: true,
+                ..
+            } if !self.call_keeps_calls_on() => Some(CallsTurned::Off {
+                until: *until,
+                for_an_hour: self.is_for_an_hour(*until),
+            }),
             CallsOff::Pending { until, .. } => Some(CallsTurned::OffAfterCall { until: *until }),
             _ => None,
         }

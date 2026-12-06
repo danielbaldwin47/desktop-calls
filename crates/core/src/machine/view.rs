@@ -213,6 +213,10 @@ pub struct CallWindowView {
     /// (ticket #230). Not on a window whose Call is over, or was never
     /// placed.
     pub calls_off_after: bool,
+    /// The keys bound to Desktop Calls, as the Hyprland config writes them
+    /// (`["SUPER", "ALT", "C"]`), which expand the Call Pill as a click
+    /// does; `None` while none are known to be bound.
+    pub keybinding: Option<Vec<String>>,
 }
 
 /// The one state tag the Call Pill shows under the caller, where one
@@ -450,6 +454,7 @@ impl State {
             connection_lost: true,
             collapsed: self.form.collapsed(),
             calls_off_after: self.calls_off_pending(),
+            keybinding: self.bound_keys(),
         })
     }
 
@@ -514,6 +519,7 @@ impl State {
             // off a step later, so the Ended window must not say otherwise.
             calls_off_after: self.calls_off_pending()
                 && !matches!(phase, CallWindowPhase::Ended | CallWindowPhase::NotPlaced),
+            keybinding: self.bound_keys(),
         }
     }
 
@@ -632,6 +638,14 @@ impl State {
             })
     }
 
+    /// The keys bound to Desktop Calls, once known.
+    fn bound_keys(&self) -> Option<Vec<String>> {
+        match &self.keybinding {
+            BoundKeys::Keys(keys) => Some(keys.clone()),
+            BoundKeys::NotRead | BoundKeys::Unbound | BoundKeys::Unreadable => None,
+        }
+    }
+
     /// The Call Window for the Phone's Calls, with `notice` beside them.
     fn calls_window(&self, notice: Option<Failure>) -> Option<CallWindowView> {
         let (call, held) = self.call_window_calls()?;
@@ -662,6 +676,7 @@ impl State {
             connection_lost: false,
             collapsed: self.form.collapsed(),
             calls_off_after: self.calls_off_pending(),
+            keybinding: self.bound_keys(),
         })
     }
 

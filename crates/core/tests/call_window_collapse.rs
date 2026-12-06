@@ -429,13 +429,24 @@ fn clicking_the_indicator_expands_it_with_the_keyboard_and_leaves_the_dialer_shu
     assert_eq!(state.surfaces().dialer, None);
 }
 
+/// A click on the Indicator does what the keybinding does (#442): with no
+/// Call, the Dialer opens; with the Call Window shown, it takes the
+/// keyboard; while a Call rings, the Banner does.
 #[test]
-fn clicking_the_indicator_with_no_call_window_collapsed_opens_the_dialer() {
+fn clicking_the_indicator_does_what_the_keybinding_does() {
     let (state, _) = run(connected(), [Input::IndicatorActivated]);
     assert!(state.surfaces().dialer.is_some());
 
     let (state, _) = run(live(), [Input::IndicatorActivated]);
-    assert!(state.surfaces().dialer.is_some());
+    assert!(focused(&state));
+    assert_eq!(state.surfaces().dialer, None);
+
+    let (state, _) = run(ringing(), [Input::IndicatorActivated]);
+    assert_eq!(
+        state.surfaces().banner.map(|banner| banner.focused),
+        Some(true)
+    );
+    assert_eq!(state.surfaces().dialer, None);
 }
 
 #[test]

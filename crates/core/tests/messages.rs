@@ -380,7 +380,12 @@ fn the_call_pill_says_its_tags_and_tooltips_in_sentence_case() {
         "Hang up · Ctrl+H"
     );
     assert_eq!(messages::call_pill_tooltip(Label::Mute, "M"), "Mute · M");
-    assert_eq!(messages::show_call_tooltip(), "Show call · Super+Alt+C");
+    let keys = ["SUPER", "ALT", "C"].map(str::to_owned);
+    assert_eq!(
+        messages::show_call_tooltip(Some(&keys)),
+        "Show call · Super+Alt+C"
+    );
+    assert_eq!(messages::show_call_tooltip(None), "Show call");
 }
 
 /// Ticket #301: the tone entry's placeholder doesn't mention paste; the

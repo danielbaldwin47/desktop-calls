@@ -71,6 +71,8 @@ pub(super) struct CallPill {
     /// shown.
     mute_shortcut: String,
     hang_up_shortcut: String,
+    /// The body, whose tooltip names the keys bound to Desktop Calls.
+    body: gtk::Box,
 }
 
 impl CallPill {
@@ -129,7 +131,6 @@ impl CallPill {
         who.append(&tag_line);
         let body = gtk::Box::new(gtk::Orientation::Horizontal, space::S);
         body.set_hexpand(true);
-        body.set_tooltip_text(Some(&messages::show_call_tooltip()));
         for part in [lead.upcast_ref::<gtk::Widget>(), who.upcast_ref()] {
             part.set_valign(gtk::Align::Center);
             body.append(part);
@@ -185,7 +186,15 @@ impl CallPill {
             hang_up,
             mute_shortcut: keycap(MUTE_SHORTCUT).1,
             hang_up_shortcut,
+            body,
         }
+    }
+
+    /// Sets the body's tooltip, with the keys bound, and returns it.
+    fn show_tooltip(&self, view: &CallWindowView) -> String {
+        let tooltip = messages::show_call_tooltip(view.keybinding.as_deref());
+        self.body.set_tooltip_text(Some(&tooltip));
+        tooltip
     }
 
     /// Brings the Call Pill up to date with `view`, and shows it if
@@ -193,6 +202,7 @@ impl CallPill {
     /// Window shrinks into it.
     pub(super) fn render(&self, view: &CallWindowView, on_screen: bool) {
         self.surface.call.set(view.call);
+        let tooltip = self.show_tooltip(view);
         let who = Who::of(&view.caller, view.contact.as_ref());
         self.caller.set_text(&who.caller);
         set_class(&self.caller, class::NUMBER, who.bare_number);
@@ -251,7 +261,7 @@ impl CallPill {
             ("status".to_owned(), status),
             ("call-window".to_owned(), "collapsed".to_owned()),
             ("caller".to_owned(), who.caller.clone()),
-            ("tooltip".to_owned(), messages::show_call_tooltip()),
+            ("tooltip".to_owned(), tooltip),
         ]);
         if let Some(call) = view.call {
             content.insert("call".to_owned(), call.to_string());

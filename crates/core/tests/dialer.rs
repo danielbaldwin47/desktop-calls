@@ -526,3 +526,44 @@ fn the_footer_follows_the_phone_going_out_of_range_while_open() {
 
     assert_eq!(dialer(&state).phone, PhoneStatus::OutOfRange(my_pixel()));
 }
+
+/// Why Enter couldn't Call the row selected goes once the selection moves
+/// off it (#442).
+#[test]
+fn moving_the_selection_clears_why_the_last_row_couldnt_be_called() {
+    let (state, _) = run(
+        open(connected(), ""),
+        [Input::DialerMove(1), Input::DialerEnter],
+    );
+    assert_eq!(dialer(&state).notice, Some(Failure::WithheldNumber));
+
+    let (state, _) = run(state, [Input::DialerMove(-1)]);
+
+    assert_eq!(dialer(&state).notice, None);
+}
+
+/// Why Enter couldn't Call goes once the Phone connects, and the footer's
+/// strip shows again (#442).
+#[test]
+fn the_phone_connecting_clears_why_enter_couldnt_call() {
+    let (state, _) = run(open(without_hands_free(), "jose"), [Input::DialerEnter]);
+    assert_eq!(dialer(&state).notice, Some(Failure::PhoneReconnecting));
+
+    let (state, _) = run(
+        state,
+        [Input::PhoneConnected {
+            address: ADDRESS.to_owned(),
+        }],
+    );
+
+    assert_eq!(dialer(&state).notice, None);
+}
+
+/// A sync while open lists the rows anew and says again what can't be
+/// dialled (#442).
+#[test]
+fn a_sync_while_open_keeps_saying_what_cant_be_dialled() {
+    let (state, _) = run(open(connected(), "07700 9x"), [synced()]);
+
+    assert_eq!(dialer(&state).notice, Some(Failure::Undialable));
+}

@@ -15,6 +15,7 @@
 //! A Waiting Call ringing doesn't expand it, as the Banner shows that, and
 //! nor does a Problem.
 
+use super::audio::activate;
 use super::dialling::open_dialer;
 use super::input::{Effect, Input, Timer};
 use super::view::{CallWindowPhase, CallWindowView};
@@ -116,16 +117,11 @@ pub(super) fn form_input(state: &mut State, input: &Input) {
             }
         }
         Input::IndicatorActivated => {
-            // Once the Call has ended, the Call Pill only says so, and the
-            // Indicator opens the Dialer as it does with no Call.
-            if state.form.collapsed
-                && state
-                    .surfaces()
-                    .call_window
-                    .is_some_and(|w| w.collapses_on_escape())
-            {
-                expand_with_keyboard(state);
-            } else {
+            // As the keybinding does (#442); with the Dialer open already,
+            // it opens afresh, as before.
+            let dialer_open = state.dialer.is_some();
+            activate(state);
+            if dialer_open && state.dialer.is_some() {
                 open_dialer(state, String::new(), None);
             }
         }

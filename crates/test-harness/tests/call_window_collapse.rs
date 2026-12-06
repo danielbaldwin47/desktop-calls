@@ -212,7 +212,13 @@ fn microphone_volumes_set(recorded: &[RecordedMethodCall]) -> usize {
 
 #[test]
 fn a_connected_call_collapses_to_the_call_pill_in_the_bottom_right_corner_after_five_seconds() {
-    let harness = connected();
+    // Bound, so the body's tooltip names the keys (#442).
+    let harness = connected_on(
+        Harness::builder()
+            .headless_screen()
+            .omarchy_bar()
+            .hyprland_bindings(test_harness::DESKTOP_CALLS_BINDING),
+    );
     let call = live_on_desktop(&harness);
 
     let state = wait_until_collapsed(&harness);
@@ -244,7 +250,7 @@ fn a_connected_call_collapses_to_the_call_pill_in_the_bottom_right_corner_after_
     assert_eq!(shown.get("mute").map(String::as_str), Some("Mute"));
     assert_eq!(shown.get("hang-up").map(String::as_str), Some("Hang up"));
     // Tooltips name the buttons and their shortcuts, and the body says a
-    // click shows the Call.
+    // click shows the Call, as do the keys bound.
     assert_eq!(
         (
             shown.get("tooltip").map(String::as_str),

@@ -778,3 +778,27 @@ fn held_for(harness: &Harness, number: &str, live: u32, answered: usize) -> (Str
     });
     (path, call)
 }
+
+/// Tab from Answer to Decline lasts through an update that changes nothing
+/// on the Banner: Enter then declines (#442).
+#[test]
+fn tab_to_decline_lasts_through_other_updates() {
+    let (harness, _window) = connected();
+    let path = harness.simulated_phone().ring(BOB);
+    harness.wait_for_app("the Banner shows", DEADLINE, |state| {
+        state.ringing && state.surface("banner").is_some()
+    });
+    focus_the_banner_showing(&harness, "D");
+    harness.keyboard().press(Key::Tab);
+    // Something else changes, and the Banner is drawn again.
+    harness.simulated_phone().set_microphone_volume(9);
+    harness.app_holds("the Banner keeps the keyboard", HOLD, |state| {
+        focused(state, "banner")
+    });
+
+    harness.keyboard().press(Key::Return);
+
+    let recorded = wait_for_asked(&harness, "Hangup", 1);
+    assert!(hung_up(&recorded, &path), "{recorded:#?}");
+    assert_eq!(asked(&recorded, "Answer"), 0, "{recorded:#?}");
+}

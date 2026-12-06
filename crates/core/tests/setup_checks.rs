@@ -437,6 +437,82 @@ fn audio_is_not_restarted_during_a_call() {
 }
 
 #[test]
+fn a_failed_fixs_notice_goes_once_its_problem_is_put_right_another_way() {
+    let state = setup_open(run(
+        all_well(connected()),
+        [
+            checked(DesktopCheck::AudioSetUp(false)),
+            checked(DesktopCheck::ContactsSupport(false)),
+            Input::Fix(ProblemKind::AudioNotSetUp),
+            Input::FixFailed(FixFailure::AudioNotSaved),
+        ],
+    ));
+    assert_eq!(
+        state.surfaces().setup_problems.expect("shown").notice,
+        Some(FixFailure::AudioNotSaved)
+    );
+
+    // Set up by hand: the Problem goes, and its notice with it.
+    let state = run(state, [checked(DesktopCheck::AudioSetUp(true))]);
+    let shown = state.surfaces().setup_problems.expect("still shown");
+    assert_eq!(shown.problems, [ProblemKind::ContactsSupportMissing]);
+    assert_eq!(shown.notice, None);
+
+    // Back again later, it comes without the old notice.
+    let state = run(state, [checked(DesktopCheck::AudioSetUp(false))]);
+    assert_eq!(state.surfaces().setup_problems.expect("shown").notice, None);
+}
+
+#[test]
+fn bluetooth_that_did_not_turn_on_stops_saying_so_once_it_is_on() {
+    let state = setup_open(run(
+        all_well(connected()),
+        [
+            checked(DesktopCheck::ContactsSupport(false)),
+            checked(DesktopCheck::Bluetooth(BluetoothPower::Off)),
+            Input::Fix(ProblemKind::BluetoothOff),
+            Input::FixFailed(FixFailure::BluetoothNotTurnedOn),
+        ],
+    ));
+    let state = run(
+        state,
+        [checked(DesktopCheck::Bluetooth(BluetoothPower::On))],
+    );
+    assert_eq!(state.surfaces().setup_problems.expect("shown").notice, None);
+}
+
+#[test]
+fn the_call_in_progress_notice_goes_once_no_call_is_live() {
+    let call = desktop_calls_core::CallId(1);
+    let state = setup_open(run(
+        all_well(connected()),
+        [
+            checked(DesktopCheck::AudioSetUp(false)),
+            Input::CallAdded {
+                call,
+                state: desktop_calls_core::CallState::Active,
+                caller: desktop_calls_core::Caller::Number("+447700900123".to_owned()),
+                at: desktop_calls_core::Timestamp(1_000),
+            },
+            Input::Fix(ProblemKind::AudioNotSetUp),
+        ],
+    ));
+    assert_eq!(
+        state.surfaces().setup_problems.expect("shown").notice,
+        Some(FixFailure::CallInProgress)
+    );
+
+    let state = run(
+        state,
+        [Input::CallEnded {
+            call,
+            at: desktop_calls_core::Timestamp(2_000),
+        }],
+    );
+    assert_eq!(state.surfaces().setup_problems.expect("shown").notice, None);
+}
+
+#[test]
 fn only_bluetooth_off_and_audio_have_a_fix_button() {
     assert_eq!(
         messages::fix_label(ProblemKind::BluetoothOff),

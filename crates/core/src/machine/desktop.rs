@@ -213,8 +213,14 @@ pub(super) fn check_again(state: &mut State, effects: &mut Vec<Effect>) {
 }
 
 /// The user asked to put `problem` right. Only a standing Problem the
-/// Desktop can put right itself is, once at a time.
+/// Desktop can put right itself is, once at a time, and an unanswered
+/// Contacts prompt, which is asked again.
 pub(super) fn fix(state: &mut State, problem: ProblemKind, effects: &mut Vec<Effect>) {
+    // The Phone's Problem with a Fix: Ask again, as the Setup Window's.
+    if problem == ProblemKind::ContactsPromptUnanswered {
+        setup::retry_contacts(state, effects);
+        return;
+    }
     let fix = match problem {
         ProblemKind::BluetoothOff => DesktopFix::TurnOnBluetooth,
         ProblemKind::AudioNotSetUp => DesktopFix::SetUpAudio,
@@ -244,6 +250,28 @@ pub(super) fn fix_done(state: &mut State, fix: DesktopFix, effects: &mut Vec<Eff
         state.desktop.restart_pending = false;
     }
     effects.push(Effect::CheckDesktop);
+}
+
+/// After every step: a failed Fix's notice goes once it no longer applies,
+/// whoever put things right: its Problem is no longer listed, or, for a
+/// Call in the way, no Call is live.
+pub(super) fn follow(state: &mut State) {
+    let Some(notice) = state.desktop.notice else {
+        return;
+    };
+    let problems = state.desktop.problems();
+    let stands = match notice {
+        FixFailure::BluetoothNotTurnedOn => state.desktop.bluetooth_off(),
+        FixFailure::AudioNotSaved | FixFailure::AudioNotRestarted => {
+            problems.contains(&ProblemKind::AudioNotSetUp)
+        }
+        FixFailure::CallInProgress => {
+            !state.calls.is_empty() && problems.contains(&ProblemKind::AudioNotSetUp)
+        }
+    };
+    if !stands {
+        state.desktop.notice = None;
+    }
 }
 
 /// Putting a Problem right didn't work: the Setup Window says why, and

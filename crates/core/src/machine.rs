@@ -500,7 +500,9 @@ impl State {
         } else {
             match self.contacts_sync {
                 ContactsState::Denied => kinds.push(ProblemKind::ContactsDenied),
-                ContactsState::Unavailable(Unavailable::PromptTimedOut) => {
+                // Away, the Phone is asked again as it connects: nothing to
+                // put right until then, and Ask again couldn't reach it.
+                ContactsState::Unavailable(Unavailable::PromptTimedOut) if self.phone_is_here() => {
                     kinds.push(ProblemKind::ContactsPromptUnanswered);
                 }
                 _ => {}
@@ -775,6 +777,7 @@ pub fn step(state: State, input: Input) -> (State, Vec<Effect>) {
         release_mute(&mut state, &mut effects);
     }
     setup::follow(&mut state, &mut effects);
+    desktop::follow(&mut state);
     follow_call_window(&mut state, surfaces.call_window.as_ref(), &mut effects);
     dialling::place_once_connected(&mut state, &mut effects);
     calls_off::apply_pending(&mut state, &mut effects);

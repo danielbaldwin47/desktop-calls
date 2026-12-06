@@ -204,6 +204,9 @@ impl IndicatorEntry {
                 | ProblemKind::AudioNotSetUp
                 | ProblemKind::BluezHandsFree,
             ) => Some(Input::OpenSetupWindow),
+            Self::Problem(ProblemKind::ContactsPromptUnanswered) => {
+                Some(Input::Fix(ProblemKind::ContactsPromptUnanswered))
+            }
             Self::HangUp(call) => Some(call.map_or(Input::CancelDial, Input::HangUp)),
             Self::Mute(Mute::Off) => Some(Input::SetMuted(true)),
             Self::Mute(Mute::On) => Some(Input::SetMuted(false)),

@@ -58,6 +58,23 @@ pub enum SetupStep {
 }
 
 impl SetupStep {
+    /// Whether the finish page offers to ask for Contacts again (Ask again
+    /// after an unanswered prompt, Try again after a failed sync): while
+    /// the Phone is here to ask, and not while the keybinding's line is
+    /// confirmed, a page about the line alone.
+    #[must_use]
+    pub fn offers_contacts_again(&self) -> bool {
+        matches!(
+            self,
+            Self::Done {
+                connected: true,
+                contacts: ContactsOutcome::Unanswered | ContactsOutcome::SyncFailed,
+                keybinding,
+                ..
+            } if !matches!(keybinding, KeybindingStage::Confirming(_))
+        )
+    }
+
     /// The lower-case name the control interface's `Surfaces` and the
     /// journal use.
     #[must_use]

@@ -156,6 +156,7 @@ pub fn setup_window(view: &SetupWindowView, now: Timestamp, home: Option<&str>) 
         ),
     };
     let instructions = again_not_first(&view.step, &mut text, instructions);
+    let buttons = with_contacts_again(&view.step, buttons);
     let buttons = with_pair_another(&view.step, &text, buttons);
     text.keys = keys(view, &buttons, text.calls_off.as_ref());
     // Escape does what a lone Cancel does: the footer says it in the
@@ -207,6 +208,27 @@ fn again_not_first(
 
 const FIRST_CALL: &str = "Place your first call:";
 const AGAIN_CALL: &str = "Place a call:";
+
+/// The finish page's button that asks for Contacts again: Ask again after
+/// an unanswered prompt, Try again after a failed sync.
+fn contacts_again_label(contacts: ContactsOutcome) -> &'static str {
+    if contacts == ContactsOutcome::SyncFailed {
+        "Try again"
+    } else {
+        "Ask again"
+    }
+}
+
+/// `buttons`, and on the finish page that offers it, the button that asks
+/// for Contacts again, after Done, so Enter stays Done's.
+fn with_contacts_again(step: &SetupStep, mut buttons: Vec<&'static str>) -> Vec<&'static str> {
+    if let SetupStep::Done { contacts, .. } = step
+        && step.offers_contacts_again()
+    {
+        buttons.push(contacts_again_label(*contacts));
+    }
+    buttons
+}
 
 /// `buttons`, and on the finish page the window opened on for the Phone
 /// set up, the way back to choosing a Phone, last, after Done, so never
@@ -488,7 +510,11 @@ fn done(
     // Away, a Phone that hasn't shared contacts yet just hasn't had the
     // chance: not "Calls still work", which they can't while it is away
     // (#389).
-    text.summary = Some(if !connected && contacts == ContactsOutcome::NotShared {
+    let not_yet = matches!(
+        contacts,
+        ContactsOutcome::NotShared | ContactsOutcome::Unanswered | ContactsOutcome::SyncFailed
+    );
+    text.summary = Some(if !connected && not_yet {
         WHEN_CONNECTED.to_owned()
     } else {
         contacts_outcome(contacts, desktop)
@@ -571,6 +597,11 @@ fn contacts_outcome(outcome: ContactsOutcome, desktop: &str) -> String {
         ),
         ContactsOutcome::NotShared => {
             "Your phone isn't sharing contacts yet, so calls show numbers.".to_owned()
+        }
+        ContactsOutcome::Unanswered => "The contacts request went unanswered, so calls show numbers. Choose Ask again, then tap Allow on your phone.".to_owned(),
+        ContactsOutcome::SyncFailed => "Contacts and recent calls didn't sync, so calls show numbers. Choose Try again.".to_owned(),
+        ContactsOutcome::SupportMissing => {
+            "Contacts support isn't installed on this computer, so calls show numbers.".to_owned()
         }
         ContactsOutcome::Syncing => "Getting contacts and recent calls from your phone…".to_owned(),
         ContactsOutcome::Asking => "Your phone is asking to share contacts. Tap Allow.".to_owned(),

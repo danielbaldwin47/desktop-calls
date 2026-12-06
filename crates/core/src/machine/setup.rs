@@ -29,7 +29,8 @@
 //!    soon as it is read, then the Contacts being read.
 //!    If the Phone leaves before Contacts are read, the window says so,
 //!    and offers to carry on once it is back.
-//! 9. Done: what was synced, or that Calls still work with numbers; an
+//! 9. Done: what was synced, or why not, with Ask again after an
+//!    unanswered prompt and Try again after a failed sync; an
 //!    invitation to place a first Call, and the Desktop Calls keybinding,
 //!    which it offers to add to the Hyprland config, writing nothing until
 //!    the user confirms the exact line.
@@ -202,9 +203,14 @@ pub enum ContactsOutcome {
     Synced { contacts: usize, calls: usize },
     /// The Phone refused to share them.
     Denied,
-    /// Not shared, for another reason: nobody answered the Phone, or the
-    /// sync failed.
+    /// Not synced yet, and nothing went wrong.
     NotShared,
+    /// Nobody answered the Phone's prompt before it timed out: Ask again.
+    Unanswered,
+    /// The sync failed: Try again.
+    SyncFailed,
+    /// The Desktop can't sync: its Contacts support isn't installed.
+    SupportMissing,
     /// Being read now, as after every connect: seen when the window opens
     /// on the finish page for a Phone already set up.
     Syncing,
@@ -408,11 +414,17 @@ impl State {
         })
     }
 
-    /// The Phones paired already that the Setup Window offers: while no
-    /// Phone is followed, such as when the chosen Phone was unpaired, any of
-    /// them can be chosen without pairing it again.
+    /// The Phones paired already that the Setup Window offers: every one
+    /// but the Phone followed, so any of them can be chosen without pairing
+    /// it again, whether the chosen Phone was unpaired or the user chose
+    /// Pair another phone. BlueZ never reports a paired Phone nearby.
     fn already_paired_to_choose(&self) -> impl Iterator<Item = &Phone> {
-        self.paired_phones.iter().filter(|_| self.phone.is_none())
+        self.paired_phones.iter().filter(|paired| {
+            !self
+                .phone
+                .as_ref()
+                .is_some_and(|followed| followed.address.eq_ignore_ascii_case(&paired.address))
+        })
     }
 
     /// What the window shows while Contacts are being synced.
@@ -447,7 +459,12 @@ impl State {
             ContactsState::Denied => ContactsOutcome::Denied,
             ContactsState::Syncing => ContactsOutcome::Syncing,
             ContactsState::PermissionNeeded { .. } => ContactsOutcome::Asking,
-            ContactsState::Unavailable(_) => ContactsOutcome::NotShared,
+            ContactsState::Unavailable(Unavailable::NotSynced) => ContactsOutcome::NotShared,
+            ContactsState::Unavailable(Unavailable::PromptTimedOut) => ContactsOutcome::Unanswered,
+            ContactsState::Unavailable(Unavailable::Failed) => ContactsOutcome::SyncFailed,
+            ContactsState::Unavailable(Unavailable::NoContactsService) => {
+                ContactsOutcome::SupportMissing
+            }
         }
     }
 
@@ -532,13 +549,7 @@ pub(super) fn setup_input(state: &mut State, input: Input, effects: &mut Vec<Eff
         }
         Input::RetryHandsFree => retry(state, effects),
         Input::SetupWindowFocus(focus) => focus::moved(state, focus),
-        Input::RetryContacts => {
-            if state.contacts_sync == ContactsState::Unavailable(Unavailable::PromptTimedOut)
-                && state.phone_is_here()
-            {
-                start_sync(state, effects);
-            }
-        }
+        Input::RetryContacts => retry_contacts(state, effects),
         Input::ContinueContacts => {
             if let Some(setup) = state.setup.as_mut()
                 && let Step::ContactsAway(phone) = &setup.step
@@ -557,6 +568,19 @@ pub(super) fn setup_input(state: &mut State, input: Input, effects: &mut Vec<Eff
             }
         }
         input => keybinding::keybinding_input(state, input, effects),
+    }
+}
+
+/// Ask again, after nobody answered the Phone's prompt, or Try again,
+/// after the sync failed: from the Contacts step, the finish page or the
+/// Problem. Only while the Phone is here to ask.
+pub(super) fn retry_contacts(state: &mut State, effects: &mut Vec<Effect>) {
+    let retryable = matches!(
+        state.contacts_sync,
+        ContactsState::Unavailable(Unavailable::PromptTimedOut | Unavailable::Failed)
+    );
+    if retryable && state.phone_is_here() {
+        start_sync(state, effects);
     }
 }
 

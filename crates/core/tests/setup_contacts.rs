@@ -350,7 +350,7 @@ fn skipping_an_unanswered_prompt_goes_to_the_finish_page() {
 
     assert_eq!(
         setup_step(&state),
-        Some(done(ContactsOutcome::NotShared, KeybindingStage::Checking))
+        Some(done(ContactsOutcome::Unanswered, KeybindingStage::Checking))
     );
 }
 

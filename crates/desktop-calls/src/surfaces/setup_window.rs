@@ -718,6 +718,9 @@ fn add_css() {
 
 fn button_intents(step: &SetupStep) -> Vec<Input> {
     let mut intents = step_intents(step);
+    if step.offers_contacts_again() {
+        intents.push(Input::RetryContacts);
+    }
     if let SetupStep::Done {
         pair_another: true,
         keybinding,

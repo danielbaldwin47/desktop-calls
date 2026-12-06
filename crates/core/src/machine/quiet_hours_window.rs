@@ -9,8 +9,9 @@
 //!   fill `HH:MM` from the left, a first digit over 2 being the hour's
 //!   second; four save the time, and leaving the field saves fewer, the
 //!   rest read as zeros ("22" is 22:00, "223" is 22:30) and one digit
-//!   alone as an hour ("2" is 02:00). A time that can't be read is never
-//!   saved: the field shows the last time again.
+//!   alone as an hour ("2" is 02:00). A digit that can't continue a time
+//!   is ignored, so what is typed always reads as one; 24:00 is midnight,
+//!   00:00. A field erased to nothing and left shows its time again.
 //! - A start equal to the end is shown with a notice and not saved.
 
 use super::State;
@@ -217,10 +218,10 @@ pub(super) fn quiet_hours_window_input(
         }
         Input::QuietHoursDigit { field, digit } => {
             let typing = window.typing_in(field);
-            if digit <= 9 && typing.len() < 4 {
-                if typing.is_empty() && digit > 2 {
-                    typing.push('0');
-                }
+            if typing.is_empty() && (3..=9).contains(&digit) {
+                typing.push('0');
+            }
+            if digit <= 9 && continues_a_time(typing, digit) {
                 typing.push(char::from(b'0' + digit));
             }
             if typing.len() == 4 {
@@ -275,8 +276,27 @@ impl Window {
     }
 }
 
+/// Whether `digit` typed after `typed` can still make a time, the missing
+/// digits read as zeros: an hour up to 24, minutes up to 59, and 24 only
+/// as 24:00. A digit that can't is ignored, so whatever is typed reads as
+/// a time. `digit` is 0 to 9.
+fn continues_a_time(typed: &str, digit: u8) -> bool {
+    let candidate = format!("{typed}{}", char::from(b'0' + digit));
+    candidate.len() <= 4 && read_digits(&candidate).is_some()
+}
+
+/// The time `digits`, up to four, read as `HH:MM` from the left, the
+/// missing ones as zeros; 24:00 is midnight, 00:00.
+fn read_digits(digits: &str) -> Option<TimeOfDay> {
+    let padded = format!("{digits:0<4}");
+    if padded == "2400" {
+        return Some(TimeOfDay { hour: 0, minute: 0 });
+    }
+    TimeOfDay::parse(&format!("{}:{}", padded.get(..2)?, padded.get(2..)?))
+}
+
 /// The time the digits typed read as, the missing ones as zeros, saved if
-/// it is one; four that aren't one stay shown until the field is left.
+/// it is one.
 fn read_typing(state: &mut State, effects: &mut Vec<Effect>) {
     let Some(window) = state.quiet_hours_windows.open.as_mut() else {
         return;
@@ -290,9 +310,7 @@ fn read_typing(state: &mut State, effects: &mut Vec<Effect>) {
     } else {
         digits
     };
-    let time = (!digits.is_empty())
-        .then(|| format!("{digits:0<4}"))
-        .and_then(|padded| TimeOfDay::parse(&format!("{}:{}", &padded[..2], &padded[2..])));
+    let time = (!digits.is_empty()).then(|| read_digits(&digits)).flatten();
     if let Some(time) = time {
         window.typing = None;
         window.set_time(field, time);

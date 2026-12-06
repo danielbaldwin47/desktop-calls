@@ -57,7 +57,7 @@ pub fn problem(problem: ProblemKind) -> Message {
             None,
         ),
         ProblemKind::ContactsPromptUnanswered => (
-            "Calls show numbers, not names. To be asked again, turn your phone's Bluetooth off and on.",
+            "Calls show numbers, not names. Choose Ask again, then tap Allow on your phone.",
             None,
         ),
         ProblemKind::PairingLost => (

@@ -235,6 +235,12 @@ Each entry: `## RPU-<n>: <title>`, then `- Assumed:`, `- Source:`, `- Observed b
 - Observed by: no step yet (any step's capture where BlueZ answers an error shows it)
 - Status: open
 
+## RPU-39: Pause characters in a dialled number
+- Assumed: the Pixel, through oFono's `Dial`, can't be relied on to take Android's pause characters (`,` and `;`) and dial the digits after them once the Call is answered, so the app dials a stored number without its extension or pause, and the user keys the extension on the Call Window's keypad (#444).
+- Source: `crates/core/src/matching.rs` (`dialable`); the dial-string characters HFP's `ATD` accepts, not a real Call.
+- Observed by: no step yet
+- Status: open
+
 ## RPU-35: Hands-free dropped by the Pixel mid-Call
 - Assumed: turning off the Pixel's "Phone calls" switch mid-Call ends the Call in the app after the 2 s grace, and nothing else breaks (#112).
 - Source: `docs/research/2026-11-05-handsfree-not-back.md`.

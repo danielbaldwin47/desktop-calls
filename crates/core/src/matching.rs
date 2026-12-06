@@ -46,8 +46,9 @@ pub struct Directory {
     /// `(contact, number)` by the number in E.164 form.
     by_e164: HashMap<String, (usize, usize)>,
     /// `(contact, number)` by the national significant number, where only
-    /// one Contact has it.
-    by_national: HashMap<String, Option<(usize, usize)>>,
+    /// one Contact has it, and whether that number was written with its
+    /// country code.
+    by_national: HashMap<String, Option<(usize, usize, bool)>>,
     /// Each Contact's name, folded for search.
     names: Vec<Name>,
     /// Each Contact's numbers, as search compares and shows them.
@@ -70,7 +71,7 @@ impl Directory {
         let region = infer_region(&contacts)
             .or_else(|| locale_region.and_then(|region| region.to_ascii_uppercase().parse().ok()));
         let mut by_e164 = HashMap::new();
-        let mut by_national: HashMap<String, Option<(usize, usize)>> = HashMap::new();
+        let mut by_national: HashMap<String, Option<(usize, usize, bool)>> = HashMap::new();
         let mut numbers = Vec::with_capacity(contacts.len());
         for (contact_index, contact) in contacts.iter().enumerate() {
             let mut indexed = Vec::with_capacity(contact.numbers.len());
@@ -83,15 +84,36 @@ impl Directory {
                     if let Some(national) = &key.national {
                         by_national
                             .entry(national.clone())
-                            .and_modify(|found| {
-                                if found.is_some_and(|(other, _)| other != contact_index) {
-                                    *found = None;
+                            .and_modify(|found| match found {
+                                // The same Contact's number written both
+                                // ways: the way with its country code says
+                                // which country it is.
+                                Some((other, _, international)) if *other == contact_index => {
+                                    *international |= key.international;
                                 }
+                                _ => *found = None,
                             })
-                            .or_insert(Some((contact_index, number_index)));
+                            .or_insert(Some((contact_index, number_index, key.international)));
                     }
                 }
                 indexed.push(number);
+            }
+            // A number the Contact also holds with its country code says its
+            // country for each copy, for search as for lookup.
+            let international: Vec<String> = indexed
+                .iter()
+                .filter_map(|number| number.key.as_ref())
+                .filter(|key| key.international)
+                .filter_map(|key| key.national.clone())
+                .collect();
+            for key in indexed.iter_mut().filter_map(|number| number.key.as_mut()) {
+                if key
+                    .national
+                    .as_ref()
+                    .is_some_and(|national| international.contains(national))
+                {
+                    key.international = true;
+                }
             }
             numbers.push(indexed);
         }
@@ -120,12 +142,16 @@ impl Directory {
         })
     }
 
-    /// `(contact, number)` for the number with `key`.
+    /// `(contact, number)` for the number with `key`: the same number, or
+    /// failing that the same national digits, where at least one of the two
+    /// was written without a country code, so can't say it is another
+    /// country's.
     fn find(&self, key: &Key) -> Option<(usize, usize)> {
         self.by_e164.get(&key.e164).copied().or_else(|| {
-            key.national
-                .as_ref()
-                .and_then(|national| self.by_national.get(national).copied().flatten())
+            let national = key.national.as_ref()?;
+            let (contact, number, international) =
+                self.by_national.get(national).copied().flatten()?;
+            (!(key.international && international)).then_some((contact, number))
         })
     }
 
@@ -154,22 +180,28 @@ struct Key {
     e164: String,
     /// The national significant number, if long enough to match on alone.
     national: Option<String>,
+    /// Written with its country code (`+` or `00`), so it says which
+    /// country it is.
+    international: bool,
 }
 
 impl Key {
     fn of(number: &str, region: Option<Id>) -> Option<Self> {
-        if let Ok(parsed) = phonenumber::parse(region, number) {
-            Some(Self::from_parsed(&parsed))
+        let number = main_number(number);
+        if let Ok(parsed) = phonenumber::parse(region, &number) {
+            Some(Self::from_parsed(&parsed, &number))
         } else {
             let digits: String = number.chars().filter(char::is_ascii_digit).collect();
             (!digits.is_empty()).then_some(Self {
                 e164: digits,
                 national: None,
+                international: written_international(&number),
             })
         }
     }
 
-    fn from_parsed(parsed: &phonenumber::PhoneNumber) -> Self {
+    /// The key of `parsed`, read from `written`.
+    fn from_parsed(parsed: &phonenumber::PhoneNumber, written: &str) -> Self {
         let national = format!(
             "{}{}",
             "0".repeat(usize::from(parsed.national().zeros())),
@@ -178,8 +210,16 @@ impl Key {
         Self {
             e164: format!("+{}{national}", parsed.code().value()),
             national: (national.len() >= MIN_NATIONAL_DIGITS).then_some(national),
+            international: written_international(written),
         }
     }
+}
+
+/// Whether `written` starts with a country code: `+`, or the `00` that is
+/// the international prefix in most of the world.
+fn written_international(written: &str) -> bool {
+    let written = written.trim_start();
+    written.starts_with('+') || written.starts_with("00")
 }
 
 /// A number as search compares and shows it.
@@ -196,18 +236,26 @@ struct IndexedNumber {
 
 impl IndexedNumber {
     fn new(number: &str, region: Option<Id>) -> Self {
-        let stored: String = number.chars().filter(char::is_ascii_digit).collect();
+        // An extension or pause is shown as stored, and matched without.
+        let main = main_number(number);
+        let as_stored = main != number.trim();
+        let stored: String = main.chars().filter(char::is_ascii_digit).collect();
         let mut digits = vec![stored];
-        let (key, shown) = match phonenumber::parse(region, number) {
+        let (key, shown) = match phonenumber::parse(region, &main) {
             Ok(parsed) => {
-                let key = Key::from_parsed(&parsed);
+                let key = Key::from_parsed(&parsed, &main);
                 digits.push(key.e164.trim_start_matches('+').to_owned());
                 let national = parsed
                     .format()
                     .mode(phonenumber::Mode::National)
                     .to_string();
                 digits.push(national.chars().filter(char::is_ascii_digit).collect());
-                (Some(key), shown(number, &parsed))
+                let shown = if as_stored {
+                    number.trim().to_owned()
+                } else {
+                    shown(number, &parsed)
+                };
+                (Some(key), shown)
             }
             Err(_) => (Key::of(number, region), number.trim().to_owned()),
         };
@@ -272,10 +320,14 @@ fn infer_region(contacts: &[Contact]) -> Option<Id> {
 /// The number to dial for `text`, a number as typed or pasted, or a `tel:`
 /// link, or `None` if the Phone can't dial it.
 ///
-/// Spaces and the visual separators `-`, `.`, `(` and `)` are dropped, and
-/// a `tel:` link loses its scheme and parameters. What is left must be made
-/// only of the characters the Phone accepts in a dial string (`0`-`9`, `+`,
-/// `*`, `#`, `,` and `A`-`D`), between 1 and 80 of them.
+/// A `tel:` link loses its scheme and parameters. An extension (" x4567",
+/// " ext. 89") or a pause (Android's `,` and `;` and what follows) is left
+/// off, and the main number dialled: whether the Phone takes pause
+/// characters in a dialled number is unverified (RPU-39). After a country
+/// code, a bracketed trunk zero ("+44 (0)20 …") is dropped. Spaces and the
+/// visual separators `-`, `.`, `(` and `)` are dropped too. What is left
+/// must be made only of the characters the Phone accepts in a dial string
+/// (`0`-`9`, `+`, `*`, `#` and `A`-`D`), between 1 and 80 of them.
 #[must_use]
 pub fn dialable(text: &str) -> Option<String> {
     let text = text.trim();
@@ -286,14 +338,64 @@ pub fn dialable(text: &str) -> Option<String> {
         }
         None => text.to_owned(),
     };
-    let number: String = number
+    let number: String = main_number(&number)
         .chars()
         .filter(|character| !is_visual_separator(*character))
         .collect();
     let accepted = number.chars().all(|character| {
-        character.is_ascii_digit() || matches!(character, '+' | '*' | '#' | ',' | 'A'..='D')
+        character.is_ascii_digit() || matches!(character, '+' | '*' | '#' | 'A'..='D')
     });
     (accepted && (1..=MAX_DIAL_LENGTH).contains(&number.len())).then_some(number)
+}
+
+/// `number` as written, without an extension or pause after it and, after
+/// a country code (but Italy's, San Marino's or the Vatican's), without a
+/// bracketed trunk zero: "+44 (0)20 7946 0000
+/// x4567" is "+44 20 7946 0000". A suffix is left off only after a digit,
+/// so text that isn't a number stays as it was.
+fn main_number(number: &str) -> String {
+    let lower = number.to_ascii_lowercase();
+    let pause = lower.find([',', ';']);
+    let cut = pause.into_iter().chain(extension_at(&lower)).min();
+    let main = match cut {
+        Some(at)
+            if number
+                .get(..at)
+                .is_some_and(|main| main.chars().any(|c| c.is_ascii_digit())) =>
+        {
+            number.get(..at).unwrap_or(number)
+        }
+        _ => number,
+    };
+    let main = main.trim();
+    // Italy, San Marino and the Vatican keep their 0 after the country
+    // code: "+39 (0)6 …" dials it.
+    let country = main.trim_start_matches(['+', '0', ' ']);
+    let keeps_its_zero = ["39", "378", "379"]
+        .iter()
+        .any(|code| country.starts_with(code));
+    if written_international(main) && !keeps_its_zero {
+        main.replacen("(0)", "", 1)
+    } else {
+        main.to_owned()
+    }
+}
+
+/// Where an extension starts in `lower`, a number in lower case: "x",
+/// "ext" or "extension", then perhaps a dot, colon or spaces, then a digit.
+fn extension_at(lower: &str) -> Option<usize> {
+    lower.match_indices(['x', 'e']).find_map(|(at, _)| {
+        let rest = lower.get(at..)?;
+        let marker = ["extension", "ext", "x"]
+            .into_iter()
+            .find(|marker| rest.starts_with(marker))?;
+        let after = rest
+            .get(marker.len()..)?
+            .trim_start_matches(|c: char| c.is_whitespace() || c == '.' || c == ':');
+        after
+            .starts_with(|c: char| c.is_ascii_digit())
+            .then_some(at)
+    })
 }
 
 /// Whether `text` looks like an attempt at a number, having a digit in it,
@@ -741,7 +843,10 @@ impl Typed {
         Self {
             words: name.words,
             compact: name.compact,
-            key: parsed.as_ref().map(Key::from_parsed),
+            key: parsed
+                .as_ref()
+                .zip(dial.as_deref())
+                .map(|(parsed, dial)| Key::from_parsed(parsed, dial)),
             dial,
             digits,
             parsed,
@@ -792,7 +897,9 @@ impl Typed {
         match (&self.key, &number.key) {
             (Some(typed), Some(number)) => {
                 typed.e164 == number.e164
-                    || typed.national.is_some() && typed.national == number.national
+                    || typed.national.is_some()
+                        && typed.national == number.national
+                        && !(typed.international && number.international)
             }
             _ => false,
         }

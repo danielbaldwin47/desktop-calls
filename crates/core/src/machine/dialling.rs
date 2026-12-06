@@ -135,6 +135,14 @@ pub(super) fn place_once_hung_up(state: &mut State, effects: &mut Vec<Effect>) {
 
 /// The Phone placed no Call for the dial the user hung up, or never
 /// reported one in time: nothing is left to hang up. Whether there was one.
+/// The Phone refused a Dial: the hung-up dial's, if one is still under way
+/// (it carries out commands in order), else the one the user is placing.
+pub(super) fn dial_refused(state: &mut State, refusal: PhoneRefusal, effects: &mut Vec<Effect>) {
+    if !hung_up_dial_over(state, effects) {
+        dial_failed(state, refusal_failure(refusal), effects);
+    }
+}
+
 pub(super) fn hung_up_dial_over(state: &mut State, effects: &mut Vec<Effect>) -> bool {
     let Some(hung_up) = state.hung_up_dialling.take() else {
         return false;

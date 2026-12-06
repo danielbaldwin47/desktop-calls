@@ -46,7 +46,7 @@ pub use calls_turned::{CallsTurned, CallsTurnedNotice};
 use collapse::{CallWindowForm, follow_call_window, form_input};
 use desktop::DesktopChecks;
 pub use desktop::{BluetoothPower, DesktopCheck, DesktopFix, FixFailure, SetupProblemsView};
-use dialling::{cancel_dial, dial, dial_failed, dialer_input, refusal_failure};
+use dialling::{cancel_dial, dial, dial_refused, dialer_input};
 pub use input::{
     ConnectFailure, DialProgress, Effect, Input, PairingFailure, PhoneCommand, PhoneRefusal, Timer,
 };
@@ -877,9 +877,7 @@ fn decide(mut state: State, input: Input) -> (State, Vec<Effect>) {
         }
         Input::CancelDial => cancel_dial(&mut state, &mut effects),
         Input::MoveAudio(location) => move_audio(&mut state, location, &mut effects),
-        Input::DialFailed(refusal) => {
-            dial_failed(&mut state, refusal_failure(refusal), &mut effects);
-        }
+        Input::DialFailed(refusal) => dial_refused(&mut state, refusal, &mut effects),
         Input::TimerFired(timer) => timer_fired(&mut state, timer, &mut effects),
         Input::Activate => activate(&mut state),
         Input::KeybindingRead(config) => {

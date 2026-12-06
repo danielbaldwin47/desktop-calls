@@ -760,6 +760,8 @@ fn a_dial_hung_up_before_the_phone_reports_it_doesnt_refuse_the_next() {
 #[test]
 fn a_dial_hung_up_that_the_phone_never_places_lets_the_next_go_at_once() {
     for gone in [
+        // How the shell reports the Phone refusing a Dial.
+        Input::DialFailed(PhoneRefusal::InvalidState),
         Input::PhoneCommandFailed(PhoneCommand::Dial("07700900123".to_owned())),
         Input::TimerFired(Timer::DialTimedOut(1)),
     ] {

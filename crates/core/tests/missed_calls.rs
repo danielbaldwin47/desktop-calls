@@ -6,8 +6,8 @@ use desktop_calls_core::matching::DialerRowKind;
 use desktop_calls_core::{
     CallHistory, CallHistoryEntry, CallHistoryKind, CallId, CallState, Caller, Contact,
     ContactMatch, ContactNumber, Contacts, Directory, Effect, Input, MissedCallNotice, NumberLabel,
-    Phone, PhoneCommand, RingingCaller, State, SyncFailure, Timestamp, Unavailable,
-    messages::Failure, step,
+    Phone, PhoneCommand, PhoneRefusal, RingingCaller, State, SyncFailure, Timer, Timestamp,
+    Unavailable, messages::Failure, step,
 };
 
 const ADDRESS: &str = "AA:BB:CC:DD:EE:FF";
@@ -660,27 +660,24 @@ fn a_call_back_placed_clears_the_cue_and_closes_the_notification() {
     assert_eq!(closed(&effects), vec![CallId(1)]);
 }
 
-/// A Call back the Phone fails, or that waits for a Phone that doesn't come
-/// back while calls are off, keeps the cue and the notification's count.
+/// A Call back the Phone refuses, or that times out, keeps the cue and the
+/// notification's count.
 #[test]
 fn a_call_back_the_phone_never_places_keeps_the_cue_and_the_count() {
-    let failed = |state: State| {
+    for never in [
+        Input::DialFailed(PhoneRefusal::InvalidState),
+        Input::TimerFired(Timer::DialTimedOut(1)),
+    ] {
+        let (state, _) = missed_from_alice(synced(), 1, 5_000);
         let (state, _) = run(state, [Input::CallBack(CallId(1))]);
-        run(
-            state,
-            [Input::PhoneCommandFailed(PhoneCommand::Dial(
-                ALICE.to_owned(),
-            ))],
-        )
-    };
-    let (state, _) = missed_from_alice(synced(), 1, 5_000);
-    let (state, effects) = failed(state);
+        let (state, effects) = run(state, [never]);
 
-    assert_eq!(state.unseen_missed_calls(), 1);
-    assert_eq!(closed(&effects), Vec::<CallId>::new());
-    let (_, effects) = missed_from_alice(state, 2, 6_000);
-    assert_eq!(notices(&effects)[0].notification, CallId(1));
-    assert_eq!(notices(&effects)[0].count, 2);
+        assert_eq!(state.unseen_missed_calls(), 1);
+        assert_eq!(closed(&effects), Vec::<CallId>::new());
+        let (_, effects) = missed_from_alice(state, 2, 6_000);
+        assert_eq!(notices(&effects)[0].notification, CallId(1));
+        assert_eq!(notices(&effects)[0].count, 2);
+    }
 }
 
 #[test]

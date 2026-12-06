@@ -243,7 +243,10 @@ impl State {
     /// waiting or being placed, or the Desktop lost contact with it and it
     /// carries on on the Phone. A turn-off meanwhile waits for it to end.
     pub(super) fn call_keeps_calls_on(&self) -> bool {
-        !self.calls.is_empty() || self.dialling.is_some() || self.connection_lost.is_some()
+        !self.calls.is_empty()
+            || self.dialling.is_some()
+            || self.hung_up_dialling.is_some()
+            || self.connection_lost.is_some()
     }
 
     /// Why calls can't be turned off now, until `until`, if they can't.

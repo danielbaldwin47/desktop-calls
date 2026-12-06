@@ -98,6 +98,23 @@ impl Directory {
                 }
                 indexed.push(number);
             }
+            // A number the Contact also holds with its country code says its
+            // country for each copy, for search as for lookup.
+            let international: Vec<String> = indexed
+                .iter()
+                .filter_map(|number| number.key.as_ref())
+                .filter(|key| key.international)
+                .filter_map(|key| key.national.clone())
+                .collect();
+            for key in indexed.iter_mut().filter_map(|number| number.key.as_mut()) {
+                if key
+                    .national
+                    .as_ref()
+                    .is_some_and(|national| international.contains(national))
+                {
+                    key.international = true;
+                }
+            }
             numbers.push(indexed);
         }
         let names = contacts

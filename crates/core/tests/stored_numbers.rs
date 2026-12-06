@@ -65,6 +65,10 @@ fn after_a_country_code_a_bracketed_trunk_zero_is_dropped() {
         dialable("+378 (0)549 123456").as_deref(),
         Some("+3780549123456")
     );
+    assert_eq!(
+        dialable("+379 (0)6 698 12345").as_deref(),
+        Some("+3790669812345")
+    );
     assert_eq!(dialable("(020) 7946 0000").as_deref(), Some("02079460000"));
 }
 
@@ -130,6 +134,18 @@ fn a_contact_with_one_number_written_both_ways_takes_its_country_from_the_countr
                 })
                 .collect(),
         };
+        // The Dialer agrees: typing the "+1" number calls it, not Bob.
+        let (contacts, call_history) = held(vec![contact.clone()]);
+        let rows = search("+1 212 555 1234", &contacts, &call_history);
+        assert_eq!(
+            rows.first().map(|row| row.kind),
+            Some(DialerRowKind::CallNumber),
+            "{order:?}: {rows:?}"
+        );
+        assert!(
+            rows.iter().all(|row| row.kind != DialerRowKind::Contact),
+            "{order:?}: {rows:?}"
+        );
         let directory = directory(vec![contact]);
         assert_eq!(directory.lookup("+1 212 555 1234"), None, "{order:?}");
         assert_eq!(

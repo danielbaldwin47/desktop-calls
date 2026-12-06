@@ -287,7 +287,7 @@ fn choosing_a_phone_that_is_paired_already_follows_and_keeps_it_without_pairing(
 }
 
 #[test]
-fn paired_phones_are_offered_only_while_none_is_followed() {
+fn paired_phones_but_the_followed_one_are_offered() {
     let (state, _) = run(
         State::default(),
         [
@@ -301,7 +301,9 @@ fn paired_phones_are_offered_only_while_none_is_followed() {
     assert_eq!(state.phone(), Some(&old()));
     assert_eq!(
         setup_step(&state),
-        Some(SetupStep::Choose { phones: vec![] })
+        Some(SetupStep::Choose {
+            phones: vec![pixel()]
+        })
     );
 
     // A Phone unpaired is no longer offered.

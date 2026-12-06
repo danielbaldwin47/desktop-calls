@@ -575,6 +575,43 @@ fn pairing_a_second_phone_switches_to_it() {
 }
 
 #[test]
+fn pair_another_phone_lists_the_other_paired_phones_and_choosing_one_switches_to_it() {
+    let (state, _) = run(
+        State::default(),
+        [
+            Input::PhonePaired(phone("Old phone", OTHER)),
+            Input::PhonePaired(pixel()),
+            Input::PairedPhonesListed,
+            Input::OpenSetupWindow,
+            Input::PairAnotherPhone,
+        ],
+    );
+    assert_eq!(state.phone(), Some(&phone("Old phone", OTHER)));
+    assert_eq!(
+        setup_step(&state),
+        Some(SetupStep::Choose {
+            phones: vec![pixel()]
+        }),
+        "the followed Phone isn't offered, the other paired one is"
+    );
+
+    let (state, effects) = run(
+        state,
+        [Input::ChoosePhone {
+            address: PHONE.to_owned(),
+        }],
+    );
+
+    assert_eq!(state.phone(), Some(&pixel()));
+    assert!(effects.contains(&Effect::DetachPhone));
+    assert!(!effects.iter().any(|effect| matches!(effect, Effect::PairPhone { .. })));
+    assert_eq!(
+        setup_step(&state),
+        Some(SetupStep::Connecting { phone: pixel() })
+    );
+}
+
+#[test]
 fn the_setup_window_opens_on_request_and_closing_stops_the_looking() {
     let (state, _) = run(State::default(), [Input::PairedPhonesListed]);
     let (state, _) = run(state, [Input::CloseSetupWindow]);

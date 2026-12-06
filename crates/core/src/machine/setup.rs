@@ -408,11 +408,17 @@ impl State {
         })
     }
 
-    /// The Phones paired already that the Setup Window offers: while no
-    /// Phone is followed, such as when the chosen Phone was unpaired, any of
-    /// them can be chosen without pairing it again.
+    /// The Phones paired already that the Setup Window offers: every one
+    /// but the Phone followed, so any of them can be chosen without pairing
+    /// it again, whether the chosen Phone was unpaired or the user chose
+    /// Pair another phone. BlueZ never reports a paired Phone nearby.
     fn already_paired_to_choose(&self) -> impl Iterator<Item = &Phone> {
-        self.paired_phones.iter().filter(|_| self.phone.is_none())
+        self.paired_phones.iter().filter(|paired| {
+            !self
+                .phone
+                .as_ref()
+                .is_some_and(|followed| followed.address.eq_ignore_ascii_case(&paired.address))
+        })
     }
 
     /// What the window shows while Contacts are being synced.

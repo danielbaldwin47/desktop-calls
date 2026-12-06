@@ -306,20 +306,21 @@ fn four_digits_typed_save_the_time_and_fewer_save_it_when_the_field_is_left() {
 }
 
 #[test]
-fn a_time_that_cant_be_read_is_never_saved_and_the_field_shows_the_last_time_again() {
+fn a_digit_that_cant_continue_a_time_is_ignored_so_every_time_typed_can_be_read() {
     let (state, _) = run(
         connected(),
         [Input::SetQuietHours(hours(time(22, 0), time(7, 0)))],
     );
     let state = open(state);
-    let (state, effects) = typed(state, QuietHoursField::Start, "2960");
+    // No 29th hour and no 60th minute: the 9 and the 6 are ignored.
+    let (state, effects) = typed(state, QuietHoursField::Start, "29");
     assert!(saved(&effects).is_empty());
-    assert_eq!(messages::quiet_hours_window(&window(&state)).start, "29:60");
-    let (state, effects) = run(state, [Input::QuietHoursFieldLeft(QuietHoursField::Start)]);
-    assert!(saved(&effects).is_empty());
-    assert_eq!(messages::quiet_hours_window(&window(&state)).start, "22:00");
+    assert_eq!(messages::quiet_hours_window(&window(&state)).start, "2_:__");
+    let (state, effects) = typed(state, QuietHoursField::Start, "1645");
+    assert_eq!(saved(&effects), [Some(hours(time(21, 45), time(7, 0)))]);
+    assert_eq!(messages::quiet_hours_window(&window(&state)).start, "21:45");
 
-    // Erased to nothing, then left.
+    // Erased to nothing, then left: nothing was typed, so the time stays.
     let (state, _) = typed(state, QuietHoursField::End, "1");
     let (state, effects) = run(
         state,
@@ -330,7 +331,28 @@ fn a_time_that_cant_be_read_is_never_saved_and_the_field_shows_the_last_time_aga
     );
     assert!(saved(&effects).is_empty());
     assert_eq!(messages::quiet_hours_window(&window(&state)).end, "07:00");
-    assert_eq!(state.quiet_hours(), Some(hours(time(22, 0), time(7, 0))));
+    assert_eq!(state.quiet_hours(), Some(hours(time(21, 45), time(7, 0))));
+}
+
+#[test]
+fn twenty_four_hundred_typed_is_midnight() {
+    let (state, _) = run(
+        connected(),
+        [Input::SetQuietHours(hours(time(22, 0), time(7, 0)))],
+    );
+    let state = open(state);
+    let (state, effects) = typed(state, QuietHoursField::End, "2400");
+    assert_eq!(saved(&effects), [Some(hours(time(22, 0), time(0, 0)))]);
+    assert_eq!(messages::quiet_hours_window(&window(&state)).end, "00:00");
+
+    // Only 24:00 has a 24th hour: minutes after it are ignored.
+    let (state, _) = typed(state, QuietHoursField::Start, "2430");
+    assert_eq!(messages::quiet_hours_window(&window(&state)).start, "24:0_");
+    let (_, effects) = run(state, [Input::QuietHoursFieldLeft(QuietHoursField::Start)]);
+    assert!(
+        saved(&effects).is_empty(),
+        "24:00 is 00:00, the end already: nothing to save"
+    );
 }
 
 #[test]

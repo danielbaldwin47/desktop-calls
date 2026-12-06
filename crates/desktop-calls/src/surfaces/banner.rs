@@ -50,6 +50,10 @@ pub(super) struct Banner {
     footer_parts: RefCell<Vec<FooterPart>>,
     /// The Waiting Call's options, so H and E work only while offered.
     waiting: Rc<Cell<Option<WaitingOptions>>>,
+    /// The Call and options the default button took the keyboard for, while
+    /// the Banner has it: set again only when they change, so Tab to
+    /// another button lasts through other updates (#442).
+    focus_set_for: Cell<Option<(CallId, Option<WaitingOptions>)>>,
 }
 
 /// One of the Banner's choices: a button with its label, its key as a
@@ -240,6 +244,7 @@ impl Banner {
             footer,
             footer_parts: RefCell::default(),
             waiting: Rc::default(),
+            focus_set_for: Cell::default(),
         };
         banner.on_letters(intents);
         banner
@@ -312,6 +317,7 @@ impl Banner {
 
     pub(super) fn render(&self, view: Option<&BannerView>) {
         let Some(view) = view else {
+            self.focus_set_for.set(None);
             self.surface.hide();
             return;
         };
@@ -384,7 +390,10 @@ impl Banner {
         self.show_footer(view, &letters, &mut content);
         self.surface.show(content);
         self.surface.focus(view.focused);
-        if view.focused {
+        let focus_for = view.focused.then_some((view.call, view.waiting));
+        let focus_moves = focus_for.is_some() && focus_for != self.focus_set_for.get();
+        self.focus_set_for.set(focus_for);
+        if focus_moves {
             // Enter and Space then answer, never decline, and never end a
             // Call: with only End & Answer and Decline, they do nothing.
             match view.waiting {

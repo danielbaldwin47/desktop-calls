@@ -2,7 +2,7 @@
 //! Mute.
 
 use super::collapse::expand_with_keyboard;
-use super::dialling::{dial_failed, open_dialer};
+use super::dialling::{dial_failed, open_dialer, refresh_dialer};
 use super::input::{Effect, Input, PhoneCommand, Timer};
 use super::phone::{phone_connected, phone_disconnected};
 use super::presence::hands_free_lost;
@@ -184,6 +184,8 @@ fn send_audio_to_phone(state: &mut State, effects: &mut Vec<Effect>) {
 /// on the Phone even where that default is missing. It is the same link as
 /// before the drop, so the Contacts aren't synced again.
 pub(super) fn hands_free_up(state: &mut State, effects: &mut Vec<Effect>) {
+    // The Dialer no longer says the Phone isn't connected.
+    refresh_dialer(state);
     match state.moving_to_phone.as_mut() {
         Some(moving) if moving.dropped => {
             moving.phone_back = true;

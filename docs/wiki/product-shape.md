@@ -22,7 +22,7 @@ Terms are as defined in [GLOSSARY.md](../../GLOSSARY.md).
 - First run: a guided "Connect your phone" window handles pairing and the Phone's contacts/call-history permission prompt, and handles re-pairing later.
 - Contacts and Call History are cached on the Desktop (in the user's home directory, readable only by the user) and refreshed on each connect.
 - Earbuds connected to the Phone: the Incoming Call Banner still shows. Audio Location follows where the Call was answered. Feasibility is not yet verified.
-- Autostart at login, with a top-bar indicator for connected, disconnected and in-call states; clicking it opens the Dialer. Whether Omarchy's bar can show it is not yet verified.
+- Autostart at login, with a top-bar indicator for connected, disconnected and in-call states; clicking it does what the keybinding does: the Banner takes the keyboard while a Call rings, otherwise the Call Window while it shows a Call, otherwise the Dialer opens (#442). Whether Omarchy's bar can show it is not yet verified.
 - The app is named **Desktop Calls**, command `desktop-calls`.
 - The Test Number is the user's own mobile number, which goes to voicemail. Ask the user for it when the first test needs it.
 

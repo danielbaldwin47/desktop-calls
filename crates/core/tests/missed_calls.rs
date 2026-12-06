@@ -632,15 +632,55 @@ fn a_call_back_the_phone_cant_place_keeps_the_cue_and_the_notifications_count() 
     assert_eq!(notices(&effects)[0].count, 2);
 }
 
+/// The Phone reports the Call dialled to Alice.
+fn placed_to_alice(state: State) -> (State, Vec<Effect>) {
+    run(
+        state,
+        [Input::CallAdded {
+            call: CallId(50),
+            state: CallState::Dialing,
+            caller: number(ALICE),
+            at: Timestamp(7_000),
+        }],
+    )
+}
+
 #[test]
 fn a_call_back_placed_clears_the_cue_and_closes_the_notification() {
     let (state, _) = missed_from_alice(synced(), 1, 5_000);
 
     let (state, effects) = run(state, [Input::CallBack(CallId(1))]);
-
     assert!(effects.contains(&Effect::Phone(PhoneCommand::Dial(ALICE.to_owned()))));
+    // Not placed yet: the Phone may still fail it.
+    assert_eq!(state.unseen_missed_calls(), 1);
+    assert_eq!(closed(&effects), Vec::<CallId>::new());
+
+    let (state, effects) = placed_to_alice(state);
     assert_eq!(state.unseen_missed_calls(), 0);
     assert_eq!(closed(&effects), vec![CallId(1)]);
+}
+
+/// A Call back the Phone fails, or that waits for a Phone that doesn't come
+/// back while calls are off, keeps the cue and the notification's count.
+#[test]
+fn a_call_back_the_phone_never_places_keeps_the_cue_and_the_count() {
+    let failed = |state: State| {
+        let (state, _) = run(state, [Input::CallBack(CallId(1))]);
+        run(
+            state,
+            [Input::PhoneCommandFailed(PhoneCommand::Dial(
+                ALICE.to_owned(),
+            ))],
+        )
+    };
+    let (state, _) = missed_from_alice(synced(), 1, 5_000);
+    let (state, effects) = failed(state);
+
+    assert_eq!(state.unseen_missed_calls(), 1);
+    assert_eq!(closed(&effects), Vec::<CallId>::new());
+    let (_, effects) = missed_from_alice(state, 2, 6_000);
+    assert_eq!(notices(&effects)[0].notification, CallId(1));
+    assert_eq!(notices(&effects)[0].count, 2);
 }
 
 #[test]
@@ -667,15 +707,22 @@ fn calling_a_caller_back_any_way_closes_their_notification_and_the_next_one_coun
     let (state, _) = missed_from_alice(synced(), 1, 5_000);
 
     let (state, effects) = run(state, [Input::Dial(ALICE.to_owned())]);
+    assert_eq!(closed(&effects), Vec::<CallId>::new());
+    let (state, effects) = placed_to_alice(state);
     assert_eq!(closed(&effects), vec![CallId(1)]);
 
     let (state, _) = run(
         state,
-        [Input::PhoneCommandFailed(PhoneCommand::Dial(
-            ALICE.to_owned(),
-        ))],
+        [
+            Input::CallEnded {
+                call: CallId(50),
+                at: Timestamp(8_000),
+            },
+            // The refresh after the Call back.
+            Input::CallHistoryRefreshFailed,
+        ],
     );
-    let (_, effects) = missed_from_alice(state, 2, 6_000);
+    let (_, effects) = missed_from_alice(state, 2, 9_000);
     assert_eq!(notices(&effects)[0].notification, CallId(2));
     assert_eq!(notices(&effects)[0].count, 1);
 }

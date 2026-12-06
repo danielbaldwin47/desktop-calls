@@ -880,3 +880,56 @@ fn an_earlier_timer_doesnt_forget_a_call_lost_since() {
         window.phase
     );
 }
+
+/// Two Calls from one caller lost together: the one that comes back takes
+/// the latest timer.
+#[test]
+fn a_lost_call_back_takes_the_latest_of_its_callers_timers() {
+    let (state, _) = run(
+        live_call(),
+        [
+            Input::CallAdded {
+                call: CallId(2),
+                state: CallState::Active,
+                caller: caller(),
+                at: Timestamp(5_000),
+            },
+            absent(),
+            hands_free_down(),
+            Input::CallEnded {
+                call: CALL,
+                at: Timestamp(90_000),
+            },
+            Input::CallEnded {
+                call: CallId(2),
+                at: Timestamp(90_000),
+            },
+            Input::ConnectPhoneDone { attempt: 1 },
+            present(),
+        ],
+    );
+    let (state, _) = run(state, hands_free_up());
+
+    let (state, _) = run(
+        state,
+        [Input::CallAdded {
+            call: CallId(9),
+            state: CallState::Active,
+            caller: caller(),
+            at: Timestamp(95_000),
+        }],
+    );
+
+    let window = state.surfaces().call_window.expect("the Call Window shows");
+    assert!(
+        matches!(
+            window.phase,
+            CallWindowPhase::Live {
+                active_since: Timestamp(5_000),
+                ..
+            }
+        ),
+        "{:?}",
+        window.phase
+    );
+}

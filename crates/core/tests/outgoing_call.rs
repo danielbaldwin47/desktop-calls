@@ -779,3 +779,69 @@ fn a_dial_hung_up_that_the_phone_never_places_lets_the_next_go_at_once() {
         assert_eq!(window.phase, CallWindowPhase::Calling);
     }
 }
+
+#[test]
+fn a_call_that_rings_while_the_next_dial_waits_stops_it() {
+    let (state, _) = run(
+        dialled(),
+        [Input::CancelDial, Input::Dial("01632 960001".to_owned())],
+    );
+
+    let (state, effects) = run(
+        state,
+        [Input::CallAdded {
+            call: CallId(9),
+            state: CallState::Ringing,
+            caller: Caller::Number("01632960002".to_owned()),
+            at: Timestamp(1_000),
+        }],
+    );
+
+    assert_eq!(reported(&effects), vec![Failure::CallInProgress]);
+    assert!(
+        !phone_commands(&effects).contains(&PhoneCommand::Dial("01632960001".to_owned())),
+        "{effects:?}"
+    );
+    assert!(state.surfaces().banner.is_some());
+}
+
+#[test]
+fn the_next_dial_waits_only_so_long_and_gets_its_own_time_once_sent() {
+    let (state, effects) = run(
+        dialled(),
+        [Input::CancelDial, Input::Dial("01632 960001".to_owned())],
+    );
+    let wait = effects
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::StartTimer {
+                timer: timer @ Timer::PhoneForDial(_),
+                ..
+            } => Some(*timer),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the wait has a limit: {effects:?}"));
+
+    // Sent once the first is gone, with a timeout of its own from then.
+    let (_, effects) = run(state.clone(), [Input::TimerFired(Timer::DialTimedOut(1))]);
+    assert!(
+        effects.contains(&Effect::StartTimer {
+            timer: Timer::DialTimedOut(2),
+            after_ms: 15_000,
+        }),
+        "{effects:?}"
+    );
+
+    // The first's Call appears and is never hung up: the wait gives up.
+    let state = appeared(state, CallState::Alerting, number());
+    let (state, effects) = run(state, [Input::TimerFired(wait)]);
+    assert_eq!(reported(&effects), vec![Failure::DialFailed]);
+    assert!(
+        !phone_commands(&effects).contains(&PhoneCommand::Dial("01632960001".to_owned())),
+        "{effects:?}"
+    );
+    assert_ne!(
+        state.surfaces().call_window.map(|window| window.phase),
+        Some(CallWindowPhase::Calling)
+    );
+}

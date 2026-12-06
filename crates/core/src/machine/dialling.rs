@@ -16,7 +16,7 @@ use crate::messages::Failure;
 /// so the Phone may bring the audio here before it dials. While calls are
 /// off it is an exception for this one Call: the Phone is unblocked and
 /// connected, and the Call placed once it is (ticket #206). Whether the
-/// Call is placed.
+/// Call goes ahead: the Phone reports it placed later, or not.
 ///
 /// A dial the user hung up before the Phone reported its Call doesn't stand
 /// in the way: this one waits for that Call to be hung up, or for the Phone
@@ -39,7 +39,6 @@ pub(super) fn dial(state: &mut State, text: &str, effects: &mut Vec<Effect>) -> 
     state.notice = None;
     state.refused = None;
     state.hung_up_dial = None;
-    called(state, &Caller::Number(number.clone()));
     if let Some(hung_up) = state.dialling.take().filter(|dialling| dialling.cancelled) {
         state.hung_up_dialling = Some(hung_up);
     }
@@ -51,15 +50,20 @@ pub(super) fn dial(state: &mut State, text: &str, effects: &mut Vec<Effect>) -> 
         cancelled: false,
         waiting_for_phone,
         waiting_for_hang_up,
+        call_back: None,
     });
     effects.push(Effect::DialProgress(DialProgress::Asked(attempt)));
     if waiting_for_phone {
         super::calls_off::except_for_call(state, effects);
+    } else if waiting_for_hang_up {
+        // It waits only so long: as long as a dial may take.
+        effects.push(Effect::StartTimer {
+            timer: Timer::PhoneForDial(attempt),
+            after_ms: DIAL_TIMEOUT_MS,
+        });
     } else {
+        ask_phone_to_dial(number, effects);
         start_dial_timer(attempt, effects);
-        if !waiting_for_hang_up {
-            ask_phone_to_dial(number, effects);
-        }
     }
     true
 }
@@ -107,11 +111,10 @@ impl State {
 /// Phone once that one is gone; if a Call the user can see is there
 /// instead, it isn't placed.
 pub(super) fn place_once_hung_up(state: &mut State, effects: &mut Vec<Effect>) {
-    if state.hang_up_under_way()
-        || !state
-            .dialling
-            .as_ref()
-            .is_some_and(|dialling| dialling.waiting_for_hang_up)
+    if !state
+        .dialling
+        .as_ref()
+        .is_some_and(|dialling| dialling.waiting_for_hang_up)
     {
         return;
     }
@@ -119,10 +122,14 @@ pub(super) fn place_once_hung_up(state: &mut State, effects: &mut Vec<Effect>) {
         dial_failed(state, Failure::CallInProgress, effects);
         return;
     }
+    if state.hang_up_under_way() {
+        return;
+    }
     if let Some(dialling) = state.dialling.as_mut() {
         dialling.waiting_for_hang_up = false;
-        let number = dialling.number.clone();
+        let (number, attempt) = (dialling.number.clone(), dialling.attempt);
         ask_phone_to_dial(number, effects);
+        start_dial_timer(attempt, effects);
     }
 }
 
@@ -175,14 +182,19 @@ pub(super) fn place_once_connected(state: &mut State, effects: &mut Vec<Effect>)
 
 /// The Phone hasn't connected in time for the Call of dial attempt
 /// `attempt`, placed while calls were off: it isn't placed, as for a Phone
-/// out of range.
+/// out of range. Nor is one still waiting for a dial the user hung up.
 pub(super) fn phone_not_back(state: &mut State, attempt: u32, effects: &mut Vec<Effect>) {
-    if state
+    let Some(dialling) = state
         .dialling
         .as_ref()
-        .is_some_and(|dialling| dialling.waiting_for_phone && dialling.attempt == attempt)
-    {
+        .filter(|dialling| dialling.attempt == attempt)
+    else {
+        return;
+    };
+    if dialling.waiting_for_phone {
         dial_failed(state, Failure::PhoneOutOfRange, effects);
+    } else if dialling.waiting_for_hang_up {
+        dial_failed(state, Failure::DialFailed, effects);
     }
 }
 
@@ -206,6 +218,14 @@ pub(super) fn adopt_dialled(state: &mut State, call: &mut Call, effects: &mut Ve
         return;
     };
     effects.push(Effect::DialProgress(DialProgress::Placed(dialling.attempt)));
+    if !dialling.cancelled {
+        // Placed: the user has dealt with the caller's Missed Calls.
+        called(
+            state,
+            &Caller::Number(dialling.number.clone()),
+            dialling.call_back.is_some(),
+        );
+    }
     if call.caller == Caller::Withheld {
         call.caller = Caller::Number(dialling.number);
     }

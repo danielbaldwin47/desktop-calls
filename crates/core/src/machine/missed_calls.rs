@@ -36,10 +36,12 @@ pub(super) fn missed_call_input(state: &mut State, input: Input, effects: &mut V
             else {
                 return;
             };
-            // The cue and the notification go only once the Call is
-            // placed: one the Phone can't place now leaves them as they were.
+            // The cue and the notification go only once the Phone reports
+            // the Call placed: one it can't place leaves them as they were.
             if call_back(state, &notified, effects) {
-                state.missed.unseen = Cue::default();
+                if let Some(dialling) = state.dialling.as_mut() {
+                    dialling.call_back = Some(notification);
+                }
             } else if notified.caller == Caller::Withheld {
                 state.missed.take(notification);
             }
@@ -112,8 +114,13 @@ pub(super) fn seen_in_dialer(state: &mut State) {
 }
 
 /// A Call to `caller` is placed: the user has dealt with their Missed
-/// Calls, so their notification goes, and the next one starts afresh.
-pub(super) fn called(state: &mut State, caller: &Caller) {
+/// Calls, so their notification goes, and the next one starts afresh. A
+/// Call back from a notification clears the cue too, as opening the Dialer
+/// does.
+pub(super) fn called(state: &mut State, caller: &Caller, call_back: bool) {
+    if call_back {
+        state.missed.unseen = Cue::default();
+    }
     let notified = std::mem::take(&mut state.missed.notified);
     state.missed.notified = notified
         .into_iter()
@@ -228,7 +235,7 @@ pub(super) fn missed(
 }
 
 /// Calls back the caller of a Missed Call notification: whether the Call
-/// is placed.
+/// goes ahead, to be placed once the Phone reports it.
 fn call_back(state: &mut State, notified: &Notified, effects: &mut Vec<Effect>) -> bool {
     match &notified.caller {
         Caller::Number(number) => dial(state, number, effects),

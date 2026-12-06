@@ -220,6 +220,17 @@ fn call_back_clears_the_cue_and_dismissing_the_notification_does_not() {
 
     let (state, _) = missed(state, 2, ALICE, 30_000);
     let (state, effects) = run(state, [Input::CallBack(CallId(2))]);
+    assert_eq!(kept(&effects), Vec::<u32>::new());
+    // The cue clears once the Phone reports the Call placed.
+    let (state, effects) = run(
+        state,
+        [Input::CallAdded {
+            call: CallId(3),
+            state: CallState::Dialing,
+            caller: number(ALICE),
+            at: Timestamp(40_000),
+        }],
+    );
     assert_eq!(kept(&effects), [0]);
     assert_eq!(state.unseen_missed_calls(), 0);
 }

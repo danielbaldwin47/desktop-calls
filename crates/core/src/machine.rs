@@ -193,6 +193,8 @@ struct Dialling {
     /// Placed while a dial the user hung up is still to go: the Phone is
     /// dialled once that is over.
     waiting_for_hang_up: bool,
+    /// The notification this Calls back; placed, it clears the Missed Call cue.
+    call_back: Option<CallId>,
 }
 
 /// A dial attempt the user hung up before the Phone reported its Call: the

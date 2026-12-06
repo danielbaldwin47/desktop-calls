@@ -242,7 +242,7 @@ impl State {
     /// Whether a Call keeps calls on for now: one rings, is live, held,
     /// waiting or being placed, or the Desktop lost contact with it and it
     /// carries on on the Phone. A turn-off meanwhile waits for it to end.
-    fn call_keeps_calls_on(&self) -> bool {
+    pub(super) fn call_keeps_calls_on(&self) -> bool {
         !self.calls.is_empty() || self.dialling.is_some() || self.connection_lost.is_some()
     }
 

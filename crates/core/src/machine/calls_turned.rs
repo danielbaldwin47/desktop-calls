@@ -50,14 +50,18 @@ impl State {
             return None;
         }
         match &self.calls_off {
-            // Asked for while calls were turning on, it is off once the Phone
-            // is unblocked, which is a moment away.
-            CallsOff::Off { until, .. }
-            | CallsOff::TurningOn {
+            CallsOff::Off { until, .. } => Some(CallsTurned::Off {
+                until: *until,
+                for_an_hour: self.is_for_an_hour(*until),
+            }),
+            // Asked for while calls were turning on, with no Call, it is off
+            // once the Phone is unblocked, which is a moment away. With a
+            // Call placed while calls were off it was off already.
+            CallsOff::TurningOn {
                 until,
                 exception: true,
                 ..
-            } => Some(CallsTurned::Off {
+            } if !self.call_keeps_calls_on() => Some(CallsTurned::Off {
                 until: *until,
                 for_an_hour: self.is_for_an_hour(*until),
             }),

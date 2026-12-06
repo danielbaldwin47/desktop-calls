@@ -479,8 +479,9 @@ pub enum Timer {
     DismissDial(u32),
     /// Give up on the Phone reporting the Call of this dial attempt.
     DialTimedOut(u32),
-    /// Give up on the Phone, unblocked for the Call of this dial attempt
-    /// placed while calls were off, connecting.
+    /// Give up on the Phone being ready for the Call of this dial attempt:
+    /// connecting, unblocked for a Call placed while calls were off, or done
+    /// with a dial the user hung up.
     PhoneForDial(u32),
     /// The audio hasn't come here within the limit for this Handoff.
     HandoffTimedOut(u32),

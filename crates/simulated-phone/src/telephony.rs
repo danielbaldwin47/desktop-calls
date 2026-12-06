@@ -157,6 +157,9 @@ pub enum Quirk {
     /// `ReleaseAndAnswer` and `SwapCalls` fail with `NotSupported` whatever
     /// the Calls' states, as PipeWire checks: the Calls stay as they were.
     ChldUnsupported,
+    /// `Answer` fails with `InvalidState`, and the Call rings on. Tests use
+    /// it to see what the Desktop shows when the Phone refuses an Answer.
+    AnswerRefused,
     /// `Hangup` replies, and the Call carries on: a Phone that drops the
     /// request. Tests use it to see what the Desktop does when hanging up
     /// doesn't end the Call.
@@ -237,6 +240,7 @@ impl Quirk {
             "connect-profile-fails-once" => Some(Self::ConnectProfileFailsOnce),
             "late-line-identification" => Some(Self::LateLineIdentification),
             "chld-unsupported" => Some(Self::ChldUnsupported),
+            "answer-refused" => Some(Self::AnswerRefused),
             "hangup-ignored" => Some(Self::HangupIgnored),
             "hangup-unanswered-once" => Some(Self::HangupUnansweredOnce),
             "slow-service-level" => Some(Self::SlowServiceLevel),

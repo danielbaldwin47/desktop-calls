@@ -310,7 +310,7 @@ fn answer_call(
     let Some((path, properties)) = find_call(tree, audio_gateway, &call.path) else {
         return (Reply::unknown_method(call), Vec::new());
     };
-    if call_state(&properties) != "incoming" {
+    if call_state(&properties) != "incoming" || behaviour.quirks.contains(&Quirk::AnswerRefused) {
         return (invalid_state(), Vec::new());
     }
     behaviour.earbuds.desktop_takes_over(&behaviour.quirks);

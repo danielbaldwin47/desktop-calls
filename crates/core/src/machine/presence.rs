@@ -170,7 +170,7 @@ pub(super) fn forget_phone(state: &State) -> State {
         dial_attempts: state.dial_attempts,
         connect_attempts: state.connect_attempts,
         handoffs: state.handoffs,
-        waiting_notices: state.waiting_notices,
+        refusals: state.refusals,
         losses: state.losses,
         asking_again: state.asking_again.afresh(),
         presence: Presence {

@@ -3,7 +3,7 @@
 
 use desktop_calls_core::{
     CallId, CallState, CallWindowPhase, Caller, Effect, Input, Mute, Phone, PhoneCommand, State,
-    StateLine, Timestamp, Transport, messages::Failure, step,
+    StateLine, Timer, Timestamp, Transport, messages::Failure, step,
 };
 
 const ADDRESS: &str = "AA:BB:CC:DD:EE:FF";
@@ -232,7 +232,17 @@ fn tones_the_phone_refuses_are_reported() {
         ))],
     );
 
-    assert_eq!(effects, [Effect::ReportError(Failure::TonesNotSent)]);
+    // Said, and shown on the Call Window until its timer takes it down.
+    assert_eq!(
+        effects,
+        [
+            Effect::ReportError(Failure::TonesNotSent),
+            Effect::StartTimer {
+                timer: Timer::DismissRefusal(1),
+                after_ms: 6_000,
+            },
+        ]
+    );
 }
 
 #[test]
@@ -346,10 +356,7 @@ fn a_mute_the_phone_refuses_is_reported_and_shows_unmuted() {
         ],
     );
 
-    assert_eq!(
-        effects.last(),
-        Some(&Effect::ReportError(Failure::MuteFailed))
-    );
+    assert!(effects.contains(&Effect::ReportError(Failure::MuteFailed)));
     assert!(!state.muted());
 }
 
@@ -365,15 +372,18 @@ fn an_unmute_the_phone_refuses_is_reported_and_still_shows_muted() {
         ],
     );
 
-    assert_eq!(
-        effects.last(),
-        Some(&Effect::ReportError(Failure::UnmuteFailed))
-    );
+    assert!(effects.contains(&Effect::ReportError(Failure::UnmuteFailed)));
     assert!(state.muted());
+    // Unmuting again asks the Phone again; the refusal's notice goes, so
+    // the Call Window may collapse again later.
     let (_, effects) = run(state, [Input::SetMuted(false)]);
+    let asked: Vec<&Effect> = effects
+        .iter()
+        .filter(|effect| matches!(effect, Effect::Phone(_)))
+        .collect();
     assert_eq!(
-        effects,
-        [Effect::Phone(PhoneCommand::SetMicrophoneVolume(11))]
+        asked,
+        [&Effect::Phone(PhoneCommand::SetMicrophoneVolume(11))]
     );
 }
 

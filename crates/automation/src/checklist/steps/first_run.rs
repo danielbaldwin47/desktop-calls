@@ -46,8 +46,7 @@ const GO_BACK_TO_1_1: &str = "Press Enter to go back to step 1.1, which forgets 
 const PAIRED_AT_INSTALL: &str = "Desktop Calls found the Pixel still paired when it started again, so this computer kept the pairing through the install.";
 const DO_1_1_AGAIN: &str = "Press Enter to do step 1.1 again, or type skip or quit.";
 /// How the finish page's summary starts when the Phone refused Contacts,
-/// as against "…isn't sharing contacts yet," when nobody answered or the
-/// sync failed.
+/// as against the words for nobody answering or the sync failing.
 const REFUSED_SUMMARY: &str = "Your phone isn't sharing contacts, ";
 /// What the finish page adds when Contacts aren't shared: Calls still work.
 const CALLS_STILL_WORK: &str = "so calls show numbers";
@@ -78,7 +77,9 @@ fn at_step(state: &AppState, step: &str) -> bool {
 }
 
 fn offers_the_keybinding(state: &AppState) -> bool {
-    window_field(state, "buttons") == Some("Add keybinding\nDone")
+    // Ask again or Try again may follow Done, when Contacts aren't shared.
+    window_field(state, "buttons")
+        .is_some_and(|buttons| buttons.starts_with("Add keybinding\nDone"))
 }
 
 /// What the finish page's keybinding card says, without its title.

@@ -29,7 +29,8 @@
 //!    soon as it is read, then the Contacts being read.
 //!    If the Phone leaves before Contacts are read, the window says so,
 //!    and offers to carry on once it is back.
-//! 9. Done: what was synced, or that Calls still work with numbers; an
+//! 9. Done: what was synced, or why not, with Ask again after an
+//!    unanswered prompt and Try again after a failed sync; an
 //!    invitation to place a first Call, and the Desktop Calls keybinding,
 //!    which it offers to add to the Hyprland config, writing nothing until
 //!    the user confirms the exact line.

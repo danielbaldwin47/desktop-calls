@@ -201,12 +201,15 @@ fn with_keys_alone_each_change_is_saved_at_once_and_kept_across_a_restart() {
     wait_for_hours(&harness, Some((minutes(22, 15), minutes(6, 0))));
     wait_for_window(&harness, &[("focus", "switch"), ("end", "06:00")]);
 
-    // Shift+Tab goes round the other way, to the end; a time that can't be
-    // read saves nothing, and the field shows the last time again.
+    // Shift+Tab goes round the other way, to the end; a digit that can't
+    // continue a time is ignored (no 29th hour), and a field erased to
+    // nothing saves nothing and shows the last time again.
     harness.keyboard().press_with_shift(Key::Tab);
     wait_for_window(&harness, &[("focus", "end")]);
-    harness.keyboard().type_text("2960");
-    wait_for_window(&harness, &[("end", "29:60")]);
+    harness.keyboard().type_text("29");
+    wait_for_window(&harness, &[("end", "2_:__")]);
+    harness.keyboard().press(Key::Backspace);
+    wait_for_window(&harness, &[("end", "__:__")]);
     harness.keyboard().press_with_shift(Key::Tab);
     wait_for_window(&harness, &[("focus", "start"), ("end", "06:00")]);
     assert_eq!(

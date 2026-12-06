@@ -52,7 +52,15 @@ fn after_a_country_code_a_bracketed_trunk_zero_is_dropped() {
         dialable("+44(0)2079460000").as_deref(),
         Some("+442079460000")
     );
-    // Without a country code the 0 is the number's own.
+    assert_eq!(
+        dialable("0044 (0)20 7946 0000").as_deref(),
+        Some("00442079460000")
+    );
+    // In Italy, and without a country code, the 0 is the number's own.
+    assert_eq!(
+        dialable("+39 (0)6 1234 5678").as_deref(),
+        Some("+390612345678")
+    );
     assert_eq!(dialable("(020) 7946 0000").as_deref(), Some("02079460000"));
 }
 
@@ -76,7 +84,7 @@ fn enter_on_a_contact_stored_with_an_extension_dials_the_main_number_and_shows_i
         .find(|row| row.kind == DialerRowKind::Contact)
         .unwrap_or_else(|| panic!("Alice is listed: {rows:?}"));
     assert_eq!(row.dial().as_deref(), Some("+442079460000"));
-    assert!(row.shown_number.contains("4567"), "{:?}", row.shown_number);
+    assert_eq!(row.shown_number, "+44 20 7946 0000 x4567");
 }
 
 #[test]
@@ -100,6 +108,30 @@ fn a_caller_from_another_country_never_takes_a_contacts_name() {
         rows.iter().all(|row| row.kind != DialerRowKind::Contact),
         "{rows:?}"
     );
+}
+
+#[test]
+fn a_contact_with_the_same_number_written_both_ways_matches_by_its_national_digits() {
+    // One way says the country, the other can't: the Contact still matches.
+    let numbers = ["+44 21 2555 1234", "21 2555 1234"];
+    for order in [numbers, [numbers[1], numbers[0]]] {
+        let contact = Contact {
+            name: "Uncle Bob".to_owned(),
+            numbers: order
+                .iter()
+                .map(|number| ContactNumber {
+                    number: (*number).to_owned(),
+                    label: NumberLabel::Mobile,
+                })
+                .collect(),
+        };
+        let directory = Directory::new(vec![contact], Some("US"));
+        assert_eq!(
+            directory.lookup("+1 212 555 1234").map(|found| found.name),
+            Some("Uncle Bob".to_owned()),
+            "{order:?}"
+        );
+    }
 }
 
 #[test]

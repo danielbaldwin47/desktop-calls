@@ -84,10 +84,13 @@ impl Directory {
                     if let Some(national) = &key.national {
                         by_national
                             .entry(national.clone())
-                            .and_modify(|found| {
-                                if found.is_some_and(|(other, _, _)| other != contact_index) {
-                                    *found = None;
+                            .and_modify(|found| match found {
+                                // The same Contact's number written both
+                                // ways can say its country only once.
+                                Some((other, _, international)) if *other == contact_index => {
+                                    *international &= key.international;
                                 }
+                                _ => *found = None,
                             })
                             .or_insert(Some((contact_index, number_index, key.international)));
                     }
@@ -328,7 +331,7 @@ pub fn dialable(text: &str) -> Option<String> {
 }
 
 /// `number` as written, without an extension or pause after it and, after
-/// a country code, without a bracketed trunk zero: "+44 (0)20 7946 0000
+/// a country code but Italy's, without a bracketed trunk zero: "+44 (0)20 7946 0000
 /// x4567" is "+44 20 7946 0000". A suffix is left off only after a digit,
 /// so text that isn't a number stays as it was.
 fn main_number(number: &str) -> String {
@@ -346,7 +349,9 @@ fn main_number(number: &str) -> String {
         _ => number,
     };
     let main = main.trim();
-    if main.starts_with('+') {
+    // Italy keeps its 0 after the country code: "+39 (0)6 …" dials it.
+    let country = main.trim_start_matches(['+', '0', ' ']);
+    if written_international(main) && !country.starts_with("39") {
         main.replacen("(0)", "", 1)
     } else {
         main.to_owned()

@@ -773,6 +773,7 @@ pub fn step(state: State, input: Input) -> (State, Vec<Effect>) {
         release_mute(&mut state, &mut effects);
     }
     setup::follow(&mut state, &mut effects);
+    desktop::follow(&mut state);
     follow_call_window(&mut state, surfaces.call_window.as_ref(), &mut effects);
     dialling::place_once_connected(&mut state, &mut effects);
     calls_off::apply_pending(&mut state, &mut effects);

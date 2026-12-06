@@ -443,3 +443,25 @@ fn each_choice_has_one_key_shown_on_its_keycap_and_in_the_footer() {
     .collect();
     assert_eq!(keys, ["A", "D", "H", "E"]);
 }
+
+/// The Call Pill's tooltip names the keys bound, as the Banner's footer
+/// does, and none when nothing is bound (#442).
+#[test]
+fn the_call_pill_names_the_keys_bound_and_none_when_unbound() {
+    let live = run(connected(), [added(FIRST, CallState::Active, ALICE, 1_000)]);
+    let tooltip = |state: &State| {
+        let window = state.surfaces().call_window.expect("the Call Window shows");
+        messages::show_call_tooltip(window.keybinding.as_deref())
+    };
+
+    let bound = run(
+        live.clone(),
+        [with_bindings(
+            "o.bind(\"SUPER + D\", \"Desktop Calls\", \"/usr/bin/desktop-calls\")\n",
+        )],
+    );
+    assert_eq!(tooltip(&bound), "Show call · Super+D");
+
+    let unbound = run(live, [with_bindings("")]);
+    assert_eq!(tooltip(&unbound), "Show call");
+}

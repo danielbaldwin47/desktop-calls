@@ -322,8 +322,9 @@ fn dialer_query(state: &mut State, query: String) {
     }
 }
 
-/// Contacts or the Call History changed: the open Dialer lists them anew,
-/// keeping the selection where it was as far as it can.
+/// Contacts or the Call History changed, or the Phone connected: the open
+/// Dialer lists them anew, keeping the selection where it was as far as it
+/// can. Why Enter couldn't Call goes, as what it said may no longer hold.
 pub(super) fn refresh_dialer(state: &mut State) {
     let Some(query) = state.dialer.as_ref().map(|dialer| dialer.query.clone()) else {
         return;
@@ -331,6 +332,7 @@ pub(super) fn refresh_dialer(state: &mut State) {
     let rows = search(state, &query);
     if let Some(dialer) = state.dialer.as_mut() {
         dialer.selected = dialer.selected.min(rows.len().saturating_sub(1));
+        dialer.notice = undialable(&query, &rows);
         dialer.rows = rows;
     }
 }
@@ -346,6 +348,8 @@ fn dialer_move(state: &mut State, by: i32) {
     } else {
         dialer.selected.saturating_sub(steps)
     };
+    // Why the row moved off couldn't be called is no longer about this one.
+    dialer.notice = undialable(&dialer.query, &dialer.rows);
 }
 
 /// Calls the Dialer's row at `index`, or the selected row. If it can't be

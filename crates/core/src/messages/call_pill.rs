@@ -2,7 +2,6 @@
 //! tooltips.
 
 use super::{Label, label, setup::shown_keys};
-use crate::keybinding::KEYS;
 use crate::machine::CallPillTag;
 
 /// The Call Pill's tag under the caller.
@@ -37,8 +36,15 @@ pub fn call_pill_tooltip(name: Label, shortcut: &str) -> String {
 }
 
 /// The tooltip of the Call Pill's body, which a click expands: "Show call ·
-/// Super+Alt+C", with the Desktop Calls keybinding, which expands it too.
+/// Super+Alt+C", with the keys bound to Desktop Calls (`keys`, as the
+/// Hyprland config writes them), which expand it too; "Show call" with
+/// none bound.
 #[must_use]
-pub fn show_call_tooltip() -> String {
-    format!("Show call · {}", shown_keys(KEYS))
+pub fn show_call_tooltip(keys: Option<&[String]>) -> String {
+    match keys {
+        Some(keys) if !keys.is_empty() => {
+            format!("Show call · {}", shown_keys(&keys.join("+")))
+        }
+        _ => "Show call".to_owned(),
+    }
 }

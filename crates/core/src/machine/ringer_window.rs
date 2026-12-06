@@ -118,9 +118,10 @@ fn set(state: &mut State, settings: RingerSettings, effects: &mut Vec<Effect>) {
     preview(state, effects);
 }
 
-/// Plays the sound saved once, while the window is open and no Call rings.
+/// Plays the sound saved once, while the window is open and no Call is
+/// up: one live or ringing, or being placed.
 fn preview(state: &mut State, effects: &mut Vec<Effect>) {
-    if state.ringing() {
+    if call_up(state) {
         return;
     }
     if let Some(window) = state.ringer.open.as_mut() {
@@ -159,9 +160,15 @@ fn open(state: &mut State) {
     }
 }
 
-/// After every input: a Call that starts ringing stops the sound playing.
+/// After every input: a Call that comes up stops the sound playing, so
+/// nothing plays over the Ringer or the Call.
 pub(super) fn follow(state: &mut State, effects: &mut Vec<Effect>) {
-    if state.ringing() {
+    if call_up(state) {
         stop(state, effects);
     }
+}
+
+/// A Call rings, is live, or is being placed: nothing previews over it.
+fn call_up(state: &State) -> bool {
+    !state.calls.is_empty() || state.dialling.is_some()
 }

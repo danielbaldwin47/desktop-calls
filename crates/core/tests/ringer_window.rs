@@ -320,3 +320,49 @@ fn every_label_is_a_few_words() {
     }
     assert_eq!(text.built_in_sounds[0], (RingSound::Chime, "Chime"));
 }
+
+/// While a Call is live, choices save without a sound, and Play plays
+/// nothing over it (#442).
+#[test]
+fn during_a_live_call_choices_save_silently() {
+    let (state, _) = ring(open(connected()));
+    let (state, _) = run(
+        state,
+        [Input::CallChanged {
+            call: CallId(1),
+            state: CallState::Active,
+            at: Timestamp(2_000),
+        }],
+    );
+
+    let (state, effects) = run(state, [Input::ChooseRingSound(RingSound::Bells)]);
+    assert_eq!(
+        kept(&effects),
+        vec![RingerSettings::default().with_sound(RingSound::Bells)]
+    );
+    assert_eq!(previews(&effects), Vec::new());
+    assert!(!window(&state).previewing);
+
+    let (_, effects) = run(state, [Input::PreviewRingSound]);
+    assert_eq!(previews(&effects), Vec::new());
+}
+
+/// A Call placed on the Phone, which doesn't ring here, stops the sound
+/// playing too (#442).
+#[test]
+fn a_call_that_starts_without_ringing_stops_the_sound() {
+    let (state, _) = run(open(connected()), [Input::ChooseRingSound(RingSound::Harp)]);
+
+    let (state, effects) = run(
+        state,
+        [Input::CallAdded {
+            call: CallId(1),
+            state: CallState::Dialing,
+            caller: Caller::Number("+447700900123".to_owned()),
+            at: Timestamp(1_000),
+        }],
+    );
+
+    assert!(effects.contains(&Effect::StopPreview), "{effects:?}");
+    assert!(!window(&state).previewing);
+}

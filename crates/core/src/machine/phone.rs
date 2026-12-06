@@ -26,6 +26,10 @@ pub(super) struct Refused {
     /// The ringing Call a refused Answer or Decline was for: its Banner,
     /// back once the Phone refused, says it. `None`: the Call Window does.
     pub(super) ringing: Option<CallId>,
+    /// A refused Hold & Answer, End & Answer or Swap: moot once any Call
+    /// changes. Any other refusal stays its time, as the Call it was about
+    /// goes on.
+    pub(super) until_calls_change: bool,
 }
 
 /// The Phone refused the user `failure`: say so on the Banner of
@@ -36,7 +40,21 @@ pub(super) fn refused(
     ringing: Option<CallId>,
     effects: &mut Vec<Effect>,
 ) {
-    state.refused = Some(Refused { failure, ringing });
+    show_refusal(
+        state,
+        Refused {
+            failure,
+            ringing,
+            until_calls_change: false,
+        },
+        effects,
+    );
+}
+
+/// Shows `refused` for a while, in place of any earlier refusal.
+pub(super) fn show_refusal(state: &mut State, refused: Refused, effects: &mut Vec<Effect>) {
+    let failure = refused.failure;
+    state.refused = Some(refused);
     state.refusals += 1;
     effects.push(Effect::ReportError(failure));
     effects.push(Effect::StartTimer {
@@ -269,12 +287,11 @@ pub(super) fn command_failed(state: &mut State, command: &PhoneCommand, effects:
                 state.unwanted = None;
             }
             placing_hang_up_failed(state);
-            refused(
-                state,
-                Failure::HangUpFailed,
-                declined.then_some(call),
-                effects,
-            );
+            if declined {
+                refused(state, Failure::DeclineFailed, Some(call), effects);
+            } else {
+                refused(state, Failure::HangUpFailed, None, effects);
+            }
         }
         PhoneCommand::MoveAudioToDesktop => ask_once_more(state, effects),
         PhoneCommand::MoveAudioToPhone => audio_not_moved_to_phone(state, effects),

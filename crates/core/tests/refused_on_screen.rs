@@ -179,7 +179,48 @@ fn a_refused_decline_says_so_on_the_banner_that_comes_back() {
     );
 
     let banner = state.surfaces().banner.expect("the Banner is back");
-    assert_eq!(banner.notice, Some(Failure::HangUpFailed));
+    assert_eq!(banner.notice, Some(Failure::DeclineFailed));
+}
+
+#[test]
+fn the_banners_refusal_goes_after_a_while() {
+    let (state, effects) = run(
+        ringing(),
+        [
+            Input::Answer(CALL),
+            Input::PhoneCommandFailed(PhoneCommand::Answer(CALL)),
+        ],
+    );
+    let banner_notice = |state: &State| state.surfaces().banner.and_then(|banner| banner.notice);
+
+    assert_eq!(banner_notice(&state), Some(Failure::AnswerFailed));
+
+    let (state, _) = run(state, [Input::TimerFired(notice_timer(&effects))]);
+    assert_eq!(banner_notice(&state), None);
+    assert!(state.ringing());
+}
+
+#[test]
+fn a_refused_mute_stays_while_another_call_comes_and_goes() {
+    let (state, _) = run(
+        live(),
+        [
+            Input::SetMuted(true),
+            Input::PhoneCommandFailed(PhoneCommand::SetMicrophoneVolume(0)),
+            Input::CallAdded {
+                call: CallId(2),
+                state: CallState::Waiting,
+                caller: Caller::Number("+447700900456".to_owned()),
+                at: Timestamp(5_000),
+            },
+            Input::CallEnded {
+                call: CallId(2),
+                at: Timestamp(6_000),
+            },
+        ],
+    );
+
+    assert_eq!(window(&state).notice, Some(Failure::MuteFailed));
 }
 
 #[test]
@@ -241,7 +282,17 @@ fn a_call_hung_up_before_the_phone_reported_it_shows_if_the_phone_wont_hang_it_u
     assert_eq!(shown.call, Some(CALL));
     assert_eq!(shown.notice, Some(Failure::HangUpFailed));
 
-    // It goes on to connect in the Call Window, where Hang up ends it.
+    // It rings at the other end, still saying why it shows, and goes on to
+    // connect in the Call Window, where Hang up ends it.
+    let (state, _) = run(
+        state,
+        [Input::CallChanged {
+            call: CALL,
+            state: CallState::Alerting,
+            at: Timestamp(2_000),
+        }],
+    );
+    assert_eq!(window(&state).notice, Some(Failure::HangUpFailed));
     let (state, _) = run(
         state,
         [Input::CallChanged {

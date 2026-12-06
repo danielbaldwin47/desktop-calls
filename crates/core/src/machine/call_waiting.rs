@@ -16,7 +16,7 @@
 use super::State;
 use super::audio::bring_audio_here;
 use super::input::{Effect, Input, PhoneCommand};
-use super::phone::refused;
+use super::phone::{Refused, show_refusal};
 use super::view::WaitingOptions;
 use crate::call::{AudioLocation, Call, CallId, CallState, Request};
 use crate::messages::Failure;
@@ -216,5 +216,13 @@ pub(super) fn call_waiting_failed(
         PhoneCommand::Swap => Failure::SwapFailed,
         _ => return,
     };
-    refused(state, failure, None, effects);
+    show_refusal(
+        state,
+        Refused {
+            failure,
+            ringing: None,
+            until_calls_change: true,
+        },
+        effects,
+    );
 }

@@ -224,7 +224,12 @@ pub(super) fn call_changed(
     at: Timestamp,
     effects: &mut Vec<Effect>,
 ) {
-    state.refused = None;
+    if state
+        .refused
+        .is_some_and(|refused| refused.until_calls_change)
+    {
+        state.refused = None;
+    }
     let Some(known) = state.call_mut(call) else {
         return;
     };
@@ -396,7 +401,14 @@ fn end_call(state: &mut State, call: CallId, at: Timestamp, effects: &mut Vec<Ef
         return;
     };
     let ended = state.calls.remove(index);
-    state.refused = None;
+    // A refusal goes with the Calls it was about.
+    if state
+        .refused
+        .is_some_and(|refused| refused.until_calls_change || refused.ringing == Some(call))
+        || state.calls.is_empty()
+    {
+        state.refused = None;
+    }
     if state.unwanted == Some(call) {
         state.unwanted = None;
     } else if ended.has_call_window() {

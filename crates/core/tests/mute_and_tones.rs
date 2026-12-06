@@ -3,7 +3,7 @@
 
 use desktop_calls_core::{
     CallId, CallState, CallWindowPhase, Caller, Effect, Input, Mute, Phone, PhoneCommand, State,
-    StateLine, Timestamp, Transport, messages::Failure, step,
+    StateLine, Timer, Timestamp, Transport, messages::Failure, step,
 };
 
 const ADDRESS: &str = "AA:BB:CC:DD:EE:FF";
@@ -232,7 +232,17 @@ fn tones_the_phone_refuses_are_reported() {
         ))],
     );
 
-    assert!(effects.contains(&Effect::ReportError(Failure::TonesNotSent)));
+    // Said, and shown on the Call Window until its timer takes it down.
+    assert_eq!(
+        effects,
+        [
+            Effect::ReportError(Failure::TonesNotSent),
+            Effect::StartTimer {
+                timer: Timer::DismissRefusal(1),
+                after_ms: 6_000,
+            },
+        ]
+    );
 }
 
 #[test]

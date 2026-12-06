@@ -165,6 +165,32 @@ pub enum Failure {
 }
 
 impl Failure {
+    /// What the D-Bus error `name`, with `message`, from calling the
+    /// long-running process means for the user. The names are the D-Bus
+    /// reference implementation's (`dbus-protocol.h`), as zbus's
+    /// `fdo::Error` has them: the bus couldn't start the service
+    /// (`Spawn.*`), or it never answered (`NoReply`, `Timeout`,
+    /// `TimedOut`). dbus-broker, the user's session bus, says a start
+    /// failed with `ServiceUnknown` or `NameHasNoOwner` and a message
+    /// beginning "Could not activate remote peer" (its `src/bus/driver.c`).
+    #[must_use]
+    pub fn of_bus_error(name: &str, message: &str) -> Self {
+        let Some(name) = name.strip_prefix("org.freedesktop.DBus.Error.") else {
+            return Self::UnexpectedReply;
+        };
+        match name {
+            "ServiceUnknown" | "NameHasNoOwner"
+                if message.starts_with("Could not activate remote peer") =>
+            {
+                Self::ServiceFailedToStart
+            }
+            "ServiceUnknown" | "NameHasNoOwner" => Self::ServiceNotRunning,
+            "NoReply" | "Timeout" | "TimedOut" => Self::ServiceFailedToStart,
+            spawn if spawn.starts_with("Spawn.") => Self::ServiceFailedToStart,
+            _ => Self::UnexpectedReply,
+        }
+    }
+
     /// The lower-case kind the control interface's `Error` signal carries.
     #[must_use]
     pub fn as_str(self) -> &'static str {

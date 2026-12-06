@@ -467,6 +467,44 @@ fn calls_on_when_already_on_says_so() {
     assert_eq!(messages::calls_already_on(), "Calls are already on.");
 }
 
+/// What a D-Bus error from calling the service means: the names are
+/// `dbus-protocol.h`'s, and a failed start on dbus-broker, the user's
+/// session bus, is `ServiceUnknown` or `NameHasNoOwner` with "Could not
+/// activate remote peer" (its `src/bus/driver.c`) (#445).
+#[test]
+fn a_bus_error_says_whether_the_service_isnt_running_or_couldnt_start() {
+    let of = |name: &str, message: &str| {
+        Failure::of_bus_error(&format!("org.freedesktop.DBus.Error.{name}"), message)
+    };
+    for name in ["ServiceUnknown", "NameHasNoOwner"] {
+        assert_eq!(
+            of(name, "The name is not activatable"),
+            Failure::ServiceNotRunning
+        );
+        assert_eq!(
+            of(
+                name,
+                "Could not activate remote peer 'io.github.danielbaldwin47.DesktopCalls': unit failed"
+            ),
+            Failure::ServiceFailedToStart
+        );
+    }
+    for name in [
+        "Spawn.ChildExited",
+        "Spawn.ExecFailed",
+        "NoReply",
+        "Timeout",
+        "TimedOut",
+    ] {
+        assert_eq!(of(name, ""), Failure::ServiceFailedToStart, "{name}");
+    }
+    assert_eq!(of("AccessDenied", ""), Failure::UnexpectedReply);
+    assert_eq!(
+        Failure::of_bus_error("com.example.Error.Other", ""),
+        Failure::UnexpectedReply
+    );
+}
+
 #[test]
 fn a_service_that_isnt_running_is_started_by_systemd() {
     assert_eq!(

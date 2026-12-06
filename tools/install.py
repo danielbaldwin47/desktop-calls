@@ -258,7 +258,11 @@ def remove_keybinding(config: Path) -> None:
     kept = [line for line in lines if not is_our_keybinding(line)]
     if len(kept) == len(lines):
         return
-    write_in_place(bindings, "".join(kept))
+    try:
+        write_in_place(bindings, "".join(kept))
+    except OSError as error:
+        print(f"Couldn't remove the Desktop Calls keybinding from {bindings} ({error}).", file=sys.stderr)
+        return
     print(f"Removed the Desktop Calls keybinding from {bindings}")
 
 
@@ -297,18 +301,23 @@ def restored(text: str, removed: set[str]) -> tuple[str, int, int]:
 
 
 def balanced(text: str) -> bool:
-    """Whether every bracket and brace `text` opens, outside a string, it
-    also closes."""
+    """Whether every bracket and brace `text` opens, outside a string or a
+    `#` comment, it also closes."""
     depth = 0
-    quoted = False
-    for character in text:
-        if character == '"':
-            quoted = not quoted
-        elif not quoted and character in "[{":
-            depth += 1
-        elif not quoted and character in "]}":
-            depth -= 1
-    return depth == 0 and not quoted
+    for line in text.splitlines():
+        quoted = False
+        for character in line:
+            if character == '"':
+                quoted = not quoted
+            elif quoted:
+                continue
+            elif character == "#":
+                break
+            elif character in "[{":
+                depth += 1
+            elif character in "]}":
+                depth -= 1
+    return depth == 0
 
 
 def remove_audio_settings(config: Path) -> None:
@@ -316,7 +325,7 @@ def remove_audio_settings(config: Path) -> None:
     Set up audio, known by its first line, and puts back what it commented
     out in the user's other drop-ins."""
     folder = config / "wireplumber/wireplumber.conf.d"
-    removed = set()
+    ours = set()
     for name in DROP_INS:
         path = folder / name
         try:
@@ -324,19 +333,29 @@ def remove_audio_settings(config: Path) -> None:
         except (OSError, UnicodeDecodeError):
             first_line = ""
         if first_line.startswith(DROP_IN_HEADER):
-            path.unlink()
-            removed.add(name)
-            print(f"Removed {path}")
-    if not removed:
+            ours.add(name)
+    if not ours:
         return
+    # What was moved comes back first, so a failure leaves the drop-in that
+    # holds the settings in its place.
     for path in sorted(folder.glob("*.conf")):
+        if path.name in ours:
+            continue
         try:
             text = path.read_text()
         except (OSError, UnicodeDecodeError):
             continue
-        new_text, put_back, left = restored(text, removed)
+        new_text, put_back, left = restored(text, ours)
         if put_back:
-            write_in_place(path, new_text)
+            try:
+                write_in_place(path, new_text)
+            except OSError as error:
+                print(
+                    f"Couldn't put back what Desktop Calls moved in {path} ({error}), so its "
+                    "audio settings stay too.",
+                    file=sys.stderr,
+                )
+                return
             print(f"Put back {put_back} setting{'s' if put_back != 1 else ''} Desktop Calls had moved, in {path}")
         if left:
             print(
@@ -344,6 +363,13 @@ def remove_audio_settings(config: Path) -> None:
                 "(lines starting \"# Moved to\"); remove the \"# \" to put them back.",
                 file=sys.stderr,
             )
+    for name in sorted(ours):
+        try:
+            (folder / name).unlink()
+        except OSError as error:
+            print(f"Couldn't remove {folder / name} ({error}).", file=sys.stderr)
+            continue
+        print(f"Removed {folder / name}")
     print("To apply the audio settings now: systemctl --user restart wireplumber")
 
 

@@ -421,27 +421,14 @@ async fn connect(runtime: GlibRuntime) -> Result<Connection, Failure> {
 
 /// What a failed call to the long-running process means for the user.
 fn failure_of(error: &zbus::Error) -> Failure {
-    let name = match error {
-        zbus::Error::FDO(fdo) => zbus::DBusError::name(&**fdo).to_string(),
-        zbus::Error::MethodError(name, _, _) => name.to_string(),
-        _ => return Failure::UnexpectedReply,
-    };
-    failure_named(&name)
-}
-
-/// What the D-Bus error `name` means for the user. The names are the
-/// D-Bus reference implementation's (`dbus-protocol.h`), as zbus's
-/// `fdo::Error` has them: the bus couldn't start the service it was asked
-/// for (`Spawn.*`), or the service never answered (`NoReply`, `Timeout`,
-/// `TimedOut`).
-fn failure_named(name: &str) -> Failure {
-    let Some(name) = name.strip_prefix("org.freedesktop.DBus.Error.") else {
-        return Failure::UnexpectedReply;
-    };
-    match name {
-        "ServiceUnknown" | "NameHasNoOwner" => Failure::ServiceNotRunning,
-        "NoReply" | "Timeout" | "TimedOut" => Failure::ServiceFailedToStart,
-        spawn if spawn.starts_with("Spawn.") => Failure::ServiceFailedToStart,
+    match error {
+        zbus::Error::FDO(fdo) => Failure::of_bus_error(
+            zbus::DBusError::name(&**fdo).as_str(),
+            zbus::DBusError::description(&**fdo).unwrap_or_default(),
+        ),
+        zbus::Error::MethodError(name, message, _) => {
+            Failure::of_bus_error(name.as_str(), message.as_deref().unwrap_or_default())
+        }
         _ => Failure::UnexpectedReply,
     }
 }

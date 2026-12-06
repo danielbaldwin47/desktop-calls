@@ -341,6 +341,19 @@ class RemoveWhatTheAppWrote(unittest.TestCase):
         self.assertEqual(users.read_text(), self.ORIGINAL)
         self.assertIn("Put back 2 settings", result.stdout)
 
+    def test_a_bracket_in_a_comment_inside_a_moved_setting_doesnt_end_it_early(self):
+        self.drop_ins.mkdir(parents=True)
+        users = self.drop_ins / "50-bluetooth.conf"
+        original = "bluez5.roles = [\n  a2dp_sink # not hfp_hf ]\n  a2dp_source\n]\n"
+        users.write_text(self.moved(original, original.removesuffix("\n")))
+        (self.drop_ins / "60-desktop-calls.conf").write_text(
+            "# Written by Desktop Calls when you chose Set up audio: hands-free with\n"
+        )
+
+        self.remove()
+
+        self.assertEqual(users.read_text(), original)
+
     def test_a_drop_in_of_the_users_own_by_that_name_stays_and_so_do_their_lines(self):
         self.drop_ins.mkdir(parents=True)
         own = self.drop_ins / "60-desktop-calls.conf"

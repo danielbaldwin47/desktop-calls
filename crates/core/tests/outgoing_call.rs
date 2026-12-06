@@ -129,9 +129,10 @@ fn dialable_numbers_lose_their_spacing_and_tel_links_their_scheme() {
         Some("+447700900123")
     );
     assert_eq!(matching::dialable("*#06#").as_deref(), Some("*#06#"));
+    // A pause and what follows it are left off: the main number (#444).
     assert_eq!(
         matching::dialable("07700900123,,1234").as_deref(),
-        Some("07700900123,,1234")
+        Some("07700900123")
     );
 }
 

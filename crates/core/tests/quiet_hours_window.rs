@@ -348,11 +348,14 @@ fn twenty_four_hundred_typed_is_midnight() {
     // Only 24:00 has a 24th hour: minutes after it are ignored.
     let (state, _) = typed(state, QuietHoursField::Start, "2430");
     assert_eq!(messages::quiet_hours_window(&window(&state)).start, "24:0_");
-    let (_, effects) = run(state, [Input::QuietHoursFieldLeft(QuietHoursField::Start)]);
+    let (state, effects) = run(state, [Input::QuietHoursFieldLeft(QuietHoursField::Start)]);
     assert!(
         saved(&effects).is_empty(),
         "24:00 is 00:00, the end already: nothing to save"
     );
+    let view = window(&state);
+    assert_eq!(view.start, time(0, 0), "read as midnight, not left unread");
+    assert!(view.refused, "start and end can't be the same");
 }
 
 #[test]

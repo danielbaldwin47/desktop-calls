@@ -193,3 +193,34 @@ fn the_unanswered_contacts_problem_asks_again_from_the_menu() {
     assert_eq!(syncs(&effects), 1);
     assert_eq!(state.contacts_state().as_str(), "syncing");
 }
+
+#[test]
+fn away_the_unanswered_contacts_problem_waits_for_the_phone_which_is_asked_as_it_connects() {
+    let (state, _) = run(
+        syncing(),
+        [
+            Input::ContactsSyncFailed(SyncFailure::Unavailable(Unavailable::PromptTimedOut)),
+            Input::CloseSetupWindow,
+            Input::PhoneDisconnected {
+                address: PHONE.to_owned(),
+            },
+        ],
+    );
+    assert!(
+        state.problems().is_empty(),
+        "nothing to put right while away: {:?}",
+        state.problems()
+    );
+
+    let (state, effects) = run(
+        state,
+        [
+            Input::PhoneConnected {
+                address: PHONE.to_owned(),
+            },
+            Input::PhoneCommandDone(PhoneCommand::KeepAudioOnPhone),
+        ],
+    );
+    assert_eq!(syncs(&effects), 1, "asked again as it connects");
+    assert_eq!(state.contacts_state().as_str(), "syncing");
+}

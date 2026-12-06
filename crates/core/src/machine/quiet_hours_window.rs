@@ -221,7 +221,7 @@ pub(super) fn quiet_hours_window_input(
             if typing.is_empty() && (3..=9).contains(&digit) {
                 typing.push('0');
             }
-            if continues_a_time(typing, digit) {
+            if digit <= 9 && continues_a_time(typing, digit) {
                 typing.push(char::from(b'0' + digit));
             }
             if typing.len() == 4 {
@@ -279,10 +279,10 @@ impl Window {
 /// Whether `digit` typed after `typed` can still make a time, the missing
 /// digits read as zeros: an hour up to 24, minutes up to 59, and 24 only
 /// as 24:00. A digit that can't is ignored, so whatever is typed reads as
-/// a time.
+/// a time. `digit` is 0 to 9.
 fn continues_a_time(typed: &str, digit: u8) -> bool {
     let candidate = format!("{typed}{}", char::from(b'0' + digit));
-    digit <= 9 && candidate.len() <= 4 && read_digits(&candidate).is_some()
+    candidate.len() <= 4 && read_digits(&candidate).is_some()
 }
 
 /// The time `digits`, up to four, read as `HH:MM` from the left, the

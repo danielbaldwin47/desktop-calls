@@ -498,7 +498,9 @@ impl State {
         } else {
             match self.contacts_sync {
                 ContactsState::Denied => kinds.push(ProblemKind::ContactsDenied),
-                ContactsState::Unavailable(Unavailable::PromptTimedOut) => {
+                // Away, the Phone is asked again as it connects: nothing to
+                // put right until then, and Ask again couldn't reach it.
+                ContactsState::Unavailable(Unavailable::PromptTimedOut) if self.phone_is_here() => {
                     kinds.push(ProblemKind::ContactsPromptUnanswered);
                 }
                 _ => {}
